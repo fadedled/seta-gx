@@ -16,10 +16,51 @@
 #include <ppc-asm.h>
 #include <ogc/machine/asm.h>
 
+//Include the SH2 offsets (define _ASM before include)
+#define _ASM
+#include "../sh2.h"
+
+
 	.extern _jit_GenBlock
-	.extern HashGet
 	.extern sh2_HandleInterrupt
 	.extern HashClearRange
+	.extern drc_code
+	.extern drc_blocks
+
+
+
+//r3 addr; returns address of jit block
+FUNC_START(HashCalcBlock)
+	rlwinm r4, r3, 9, 28, 29
+	rlwimi r4, r3, 12, 30, 30
+	li     r5, 0xFFFF8FF5
+	addi   r4, r4, 6
+	rlwnm  r4, r5, r4, 10, 11
+	lis    r5, drc_blocks@ha
+	rlwimi r4, r3, 0, 12, 30
+	lwz    r5, drc_blocks@l(r5)
+	add    r3, r5, r4
+	blr
+FUNC_END(HashCalcBlock)
+
+//r3 addr; returns address to jit code
+FUNC_START(HashGet)
+	rlwinm r4, r3, 9, 28, 29
+	rlwimi r4, r3, 12, 30, 30
+	li     r5, 0xFFFF8FF5
+	addi   r4, r4, 6
+	rlwnm  r4, r5, r4, 10, 11
+	lis    r5, drc_blocks@ha
+	rlwimi r4, r3, 0, 12, 30
+	lwz    r5, drc_blocks@l(r5)
+	lis    r3, drc_code@h
+	lhzx   r5, r5, r4
+	ori    r3, r3, drc_code@l
+	rlwinm r5, r5, 4, 0, 27
+	add    r3, r3, r5
+	blr
+FUNC_END(HashGet)
+
 
 //r3 contains sh2 context and r4 the number of cycles to exectue
 FUNC_START(sh2_DrcExec)
@@ -28,9 +69,9 @@ FUNC_START(sh2_DrcExec)
 	stw r0, (92+4)(r1)
 	stmw r14, (92-((31-14)*4))(r1)	//store host regs
 	mr r31, r3						//move to sh2 context (r31)
-	lwz r5, (25*4)(r31)  			//load cycles
+	lwz r5, SH2_CYCLES_OFS(r31)  	//load cycles
 	subf r5, r4, r5 				//subtract the cycles we need to run
-	stw r5, (25*4)(r31)				//store cycles
+	stw r5, SH2_CYCLES_OFS(r31)		//store cycles
 	bl sh2_HandleInterrupt			//handle interrupts at the start
 	//Load sh2 regs
 	lwz r14, (0*4)(r31)
@@ -49,7 +90,7 @@ FUNC_START(sh2_DrcExec)
 	lwz r27, (13*4)(r31)
 	lwz r28, (14*4)(r31)
 	lwz r29, (15*4)(r31)			//load R15 register
-	lwz r30, (16*4)(r31)			//load SR register
+	lwz r30, SH2_SR_OFS(r31)		//load SR register
 	li r3, 0						//clear r3
 	b jit_endblock_test
 FUNC_END(sh2_DrcExec)
@@ -73,7 +114,7 @@ FUNC_START(jit_exit)
 	stw r27, (13*4)(r31)
 	stw r28, (14*4)(r31)
 	stw r29, (15*4)(r31)
-	stw r30, (16*4)(r31) //SR
+	stw r30, SH2_SR_OFS(r31) //SR
 	//Load host regs and return to SH2Exec
 	lwz r0, (92+4)(r1)
 	mtlr r0
@@ -85,17 +126,13 @@ FUNC_END(jit_exit)
 //In r3 are the number cycles that are added to the sh2 cycles
 FUNC_START(jit_endblock_test)
 	//check if we need to exit because we finished cycles
-	lwz r4, (25*4)(r31)  			//load cycles
+	lwz r4, SH2_CYCLES_OFS(r31)  	//load cycles
 	add. r4, r4, r3 				//update and check if cycles >= 0
-	stw r4, (25*4)(r31)				//store cycles
+	stw r4, SH2_CYCLES_OFS(r31)		//store cycles
 	bc 0b00100, 0, jit_exit			//move to JIT exit if cycles >= 0
-	lwz r3, (17*4)(r31)				//get the next block from PC
+	lwz r3, SH2_PC_OFS(r31)			//get the next block from PC
 	bl HashGet
-	mtctr r3						//Set block (could be _jit_GenBlock)
-	lwz r3, (17*4)(r31)				//reload PC if block was not found
-	//lwz r5, 0(r3)					//Get block address (could be _jit_GenBlock)
-	bcctrl 0b10100, 1				//execute block (linked if _jit_GenBlock is called)
-	mtctr r3
+	mtctr r3						//Set block address to CTR
 	bcctr 0b10100, 1				//execute block
 FUNC_END(jit_endblock_test)
 
@@ -103,15 +140,15 @@ FUNC_END(jit_endblock_test)
 //r3 number of cycles, r4 destination block address
 FUNC_START(jit_known_dest_endblock_test)
 	//check if we need to exit because we finished cycles
-	lwz r5, (25*4)(r31)				//load cycles
+	lwz r5, SH2_CYCLES_OFS(r31)  	//load cycles
 	add. r5, r5, r3 				//update and check if cycles >= 0
-	stw r5, (25*4)(r31)				//store cycles
+	stw r5, SH2_CYCLES_OFS(r31)		//store cycles
 	bc 0b00100, 0, jit_exit			//move to JIT exit if cycles >= 0
-	lwz r3, 0(r4)					//fetch block address from previous block
+	lis r5, drc_code@h
+	ori r5, r5, drc_code@l
+	rlwinm r4, r4, 4, 0, 27
+	add    r3, r4, r5
 	mtctr r3						//Set block (could be _jit_GenBlock)
-	lwz r3, (17*4)(r31)				//load PC if we need to recompile block
-	bcctrl 0b10100, 1				//execute block (linked if _jit_GenBlock is called)
-	mtctr r3
 	bcctr 0b10100, 1				//execute block
 FUNC_END(jit_known_dest_endblock_test)
 
@@ -141,16 +178,16 @@ FUNC_END(jit_div1)
 
 //Use r3 and r4 for @rn and @rm
 FUNC_START(jit_macl)
-	lwz   r6, (21*4)(r31)  		// load mach
+	lwz   r6, SH2_MACH_OFS(r31)  		// load mach
 	mullw r5, r3, r4
 	mulhw r4, r3, r4
-	lwz   r7, (22*4)(r31)  		// load macl
+	lwz   r7, SH2_MACL_OFS(r31)  		// load macl
 	andi. r8, r30, 0x2			// check for S bit
 	addc  r7, r7, r5
 	bc 0b01100, 1, macl_saturate	//if S=1 then do saturation
 	adde  r6, r6, r4
-	stw   r6, (21*4)(r31)
-	stw   r7, (22*4)(r31)
+	stw   r6, SH2_MACH_OFS(r31)
+	stw   r7, SH2_MACL_OFS(r31)
 	blr
 macl_saturate:
 	extsh r4, r4
@@ -161,44 +198,24 @@ macl_saturate:
 	xori  r6, r3, 0xFFFF
 	not   r7, r3
 macl_end:
-	stw   r6, (21*4)(r31)
-	stw   r7, (22*4)(r31)
+	stw   r6, SH2_MACH_OFS(r31)
+	stw   r7, SH2_MACL_OFS(r31)
 	blr
-
-//	mullw r8, r3, r4			// calc low(rn*rm)
-//	xor r9, r3, r4				// xor rn * rm and MSB for flipping saturation
-//	srawi r9, r9, 31			// extend MSB
-//	lwz r6, (22*4)(r31)  		// load macl
-//	mulhw r7, r3, r4			// calc high(rn*rm)
-//	addc r6, r6, r8				// result low macl + low(rn*rm)
-//	mtcrf 0x01, r30		 		// is S set? move S to CR
-//	lwz r5, (21*4)(r31)  		// load mach
-//	adde r5, r5, r7				// result high macl + high(rn*rm)
-//	addic. r8, r5, -0x8000		// add 0xFFFF8000_00000000 to result
-//	crandc 0, 30, 0				// is S set and is it negative?
-//	bc	0b00101, 0,	macl_skip_saturation // branch to end if false
-//	xori r5, r9, 0x7FFF
-//	not r6, r9
-//macl_skip_saturation:
-//	stw r5, (21*4)(r31)  		// store mach
-//	stw r6, (22*4)(r31)  		// store macl
-//	blr
-
 FUNC_END(jit_macl)
 
 
 //Use r3 and r4 for @rn and @rm
 FUNC_START(jit_macw)
 	mullw r3, r3, r4
-	lwz r6, (22*4)(r31)  		//load macl
-	lwz r7, (21*4)(r31)  		//load mach
+	lwz r6, SH2_MACL_OFS(r31)  		//load macl
+	lwz r7, SH2_MACH_OFS(r31)  		//load mach
 	andi. r5, r30, 0x2			//Check for saturation (S bit)
 	bc 0b01100, 1, macw_saturate
 	srawi r4, r3, 31
 	addc r6, r6, r3 			//TODO: Add lower, this can be optimized with addco
 	adde r7, r7, r4
-	stw r6, (22*4)(r31)  			//store macl
-	stw r7, (21*4)(r31)  			//store mach
+	stw r6, SH2_MACL_OFS(r31)  			//store macl
+	stw r7, SH2_MACH_OFS(r31)  			//store mach
 	blr
 macw_saturate:
 	addo r3, r6, r3
@@ -211,8 +228,8 @@ macw_saturate:
 	and r3, r3, r5
 	or r6, r6, r3
 	ori r7, r5, 0x1
-	stw r6, (22*4)(r31)  			//store macl
-	stw r7, (21*4)(r31)  			//store mach
+	stw r6, SH2_MACL_OFS(r31)  			//store macl
+	stw r7, SH2_MACH_OFS(r31)  			//store mach
 	blr
 FUNC_END(jit_macw)
 
@@ -228,9 +245,8 @@ FUNC_END(jit_macw)
 	 -> 0009 nop
 */
 FUNC_START(jit_idle_loop0)
-
 //C6F3 - mov.l @(0x3CC, gbr), r0
-	lwz    r3, (19*4)(r31)     // load gbr+0x3CC
+	lwz    r3, SH2_GBR_OFS(r31)     // load gbr+0x3CC
 	addi   r3, r3, 0x3CC
 	bl     sh2_Read32
 	mr     r14, r3		       //store in r0
@@ -244,16 +260,16 @@ FUNC_START(jit_idle_loop0)
 	ori    r4, r4, 0x0009
 	cmp    cr0, r3, r4
 	bc     0b01100, 2, no_jsr	//if true (equal) then skip the jsr instruction
-	lwz    r3, (17*4)(r31)		//Do JSR (should be +6 for pr)
+	lwz    r3, SH2_PC_OFS(r31)		//Do JSR (should be +6 for pr)
 	addi   r3, r3, 6
-	stw    r3, (18*4)(r31)
-	stw    r14, (17*4)(r31)
+	stw    r3, SH2_PR_OFS(r31)
+	stw    r14, SH2_PC_OFS(r31)
 	li     r3, 4
 	b      jit_endblock_test
 
 //C413 - mov.b @(0x13, gbr), r0
 no_jsr:
-	lwz    r3, (19*4)(r31)     // load gbr+0x13
+	lwz    r3, SH2_GBR_OFS(r31)     // load gbr+0x13
 	addi   r3, r3, 0x13
 	bl     sh2_Read8
 	extsb  r14, r3		       //store in r0
@@ -265,14 +281,14 @@ no_jsr:
 //89F9 - bt to begining of block
 	andi.  r4, r30, 0x0001
 	bc     0b00100, 2, skip_idle0
-	lwz    r3, (17*4)(r31)		//Update PC (should be 12 from current pc)
+	lwz    r3, SH2_PC_OFS(r31)		//Update PC (should be 12 from current pc)
 	addi   r3, r3, 12
-	stw    r3, (17*4)(r31)
+	stw    r3, SH2_PC_OFS(r31)
 	li     r3, 11		        //Update cycles (should be 8 + 3 from rts/nop)
 	b      jit_endblock_test
 skip_idle0:
 	//no need to update pc since it's a loop
 	addi   r4, 0, 0				//Set cycles to zero and exit
-	stw    r4, (25*4)(r31)
+	stw    r4, SH2_CYCLES_OFS(r31)
 	b      jit_exit
 FUNC_END(jit_idle_loop0)

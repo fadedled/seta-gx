@@ -253,14 +253,14 @@ u32 FASTCALL wram_Read32(u32 addr)
 void FASTCALL wram_Write8(u32 addr, u8 val)
 {
 	addr = (addr | ((addr >> 6) & HIGH_WRAM_SIZE)) & (WRAM_SIZE - 1);
-	drc_blocks[addr >> 1] = (u32) _jit_GenBlock;
+	drc_blocks[addr >> 1] = 0;
 	wram[addr] = val;
 }
 
 void FASTCALL wram_Write16(u32 addr, u16 val)
 {
 	addr = (addr | ((addr >> 6) & HIGH_WRAM_SIZE)) & (WRAM_SIZE - 1);
-	drc_blocks[addr >> 1] = (u32) _jit_GenBlock;
+	drc_blocks[addr >> 1] = 0;
 	*((u16*) (wram + addr)) = val;
 }
 
@@ -268,7 +268,7 @@ void FASTCALL wram_Write32(u32 addr, u32 val)
 {
 	addr = (addr | ((addr >> 6) & HIGH_WRAM_SIZE)) & (WRAM_SIZE - 1);
 	u32 i = addr >> 1;
-	drc_blocks[i+1] = (drc_blocks[i] = (u32) _jit_GenBlock);
+	drc_blocks[i+1] = (drc_blocks[i] = 0);
 	*((u32*) (wram + addr)) = val;
 }
 

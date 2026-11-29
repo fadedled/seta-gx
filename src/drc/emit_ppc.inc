@@ -67,6 +67,12 @@
 #define GP_SR		(30)	/* This reg is perserverd */
 #define GP_CTX		(31)	/* This reg is perserverd, holds address of the sh2 struct */
 
+#define CR_LT		0
+#define CR_GT		1
+#define CR_EQ		2
+#define CR_SO		3
+#define CR_CA		CR_EQ
+
 #define EMIT(x) \
 	do { \
 		*icache_ptr = (x); \
@@ -98,13 +104,17 @@
 #define PPCC_ANDp(rD, rA, rB)				EMIT(0x7C000039 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_ANDI(rD, rA, imm)				EMIT(0x70000000 | ((rA) << 21) | ((rD) << 16) | ((imm) & 0xFFFF))
 #define PPCC_OR(rD, rA, rB)					EMIT(0x7C000378 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
+#define PPCC_ORp(rD, rA, rB)				EMIT(0x7C000379 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_ORI(rD, rA, imm)				EMIT(0x60000000 | ((rA) << 21) | ((rD) << 16) | ((imm) & 0xFFFF))
 #define PPCC_XOR(rD, rA, rB)				EMIT(0x7C000278 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
+#define PPCC_XORp(rD, rA, rB)				EMIT(0x7C000279 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_XORI(rD, rA, imm)				EMIT(0x68000000 | ((rA) << 21) | ((rD) << 16) | ((imm) & 0xFFFF))
 #define PPCC_NOR(rD, rA, rB)				EMIT(0x7C0000F8 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_NEG(rD, rA)					EMIT(0x7C0000D0 | ((rD) << 21) | ((rA) << 16))
 #define PPCC_EXTSB(rD, rA)					EMIT(0x7C000774 | ((rA) << 21) | ((rD) << 16))
+#define PPCC_EXTSBp(rD, rA)					EMIT(0x7C000775 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_EXTSH(rD, rA)					EMIT(0x7C000734 | ((rA) << 21) | ((rD) << 16))
+#define PPCC_EXTSHp(rD, rA)					EMIT(0x7C000735 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_RLWINM(rD, rA, shf, mb, me)	EMIT(0x54000000 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11) | ((mb) << 6) | ((me) << 1))
 #define PPCC_RLWIMI(rD, rA, shf, mb, me)	EMIT(0x50000000 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11) | ((mb) << 6) | ((me) << 1))
 #define PPCC_SRAWI(rD, rA, shf)				EMIT(0x7C000670 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11))
@@ -115,8 +125,17 @@
 #define PPCC_CMP(cD, rA, rB)				EMIT(0x7C000000 | ((cD) << 23) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_CMPL(cD, rA, rB)				EMIT(0x7C000040 | ((cD) << 23) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_CMPI(cD, rA, imm)				EMIT(0x2C000000 | ((cD) << 23) | ((rA) << 16) | ((imm) & 0xFFFF))
+
+//Condition Register bit inst
+#define PPCC_CRAND(cD, cA, cB)				EMIT(0x4C000202 | ((cD) << 21) | ((cA) << 16) | ((cB) << 11))
 #define PPCC_CRNOR(cD, cA, cB)				EMIT(0x4C000042 | ((cD) << 21) | ((cA) << 16) | ((cB) << 11))
 #define PPCC_CROR(cD, cA, cB)				EMIT(0x4C000382 | ((cD) << 21) | ((cA) << 16) | ((cB) << 11))
+#define PPCC_CRXOR(cD, cA, cB)				EMIT(0x4C000182 | ((cD) << 21) | ((cA) << 16) | ((cB) << 11))
+#define PPCC_CREQV(cD, cA, cB)				EMIT(0x4C000242 | ((cD) << 21) | ((cA) << 16) | ((cB) << 11))
+#define PPCC_CRMOVE(cD, cA)					PPCC_CROR(cD, cA, cA)
+#define PPCC_CRSET(cD)						PPCC_CREQV(cD, cD, cD)
+#define PPCC_CRCLR(cD)						PPCC_CROR(cD, cD, cD)
+
 
 //Branch inst
 #define PPCC_B(addr)						EMIT(0x48000000 | ((((u32) addr - (u32)icache_ptr) & 0x3FFFFFC)))
@@ -124,27 +143,32 @@
 #define PPCC_BCT(cB, disp)					EMIT(0x40000000 | ((0b01100) << 21) | ((cB) << 16) | (((disp) << 2) & 0xFFFC))
 #define PPCC_BCF(cB, disp)					EMIT(0x40000000 | ((0b00100) << 21) | ((cB) << 16) | (((disp) << 2) & 0xFFFC))
 #define PPCC_BLR							EMIT(0x4E800020)
+#define PPCC_BCTR()							EMIT(0x4E800421)
 
 
 //Move inst
 #define PPCC_MFCR(rD)						EMIT(0x7C000026 | ((rD) << 21))
 
-#define PPCC_MTXER(rS)						EMIT(0x7C0003A6 | ((rS) << 21) | ((0x20) << 11))
+#define PPCC_MTSPR(rS, spr)					EMIT(0x7C0003A6 | ((((spr & 0x1F) << 5) | ((spr >> 5) & 0x1F)) << 11) | ((rS) << 21))
+
+#define PPCC_MTXER(rS)						PPCC_MTSPR(rS, 1)
 #define PPCC_MFXER(rD)						EMIT(0x7C0102A6 | ((rD) << 21) | ((0x20) << 11))
-#define PPCC_MTLR(rD)						EMIT(0x7C0803A6 | ((rD) << 21))
+#define PPCC_MTLR(rD)						PPCC_MTSPR(rS, 8)
 #define PPCC_MFLR(rD)						EMIT(0x7C0802A6 | ((rD) << 21))
+#define PPCC_MTCTR(rS)						PPCC_MTSPR(rS, 9)
 
 //Store/Load inst
 #define PPCC_STWU(rS, rA, d)				EMIT(0x94000000 | ((rS) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 #define PPCC_STW(rS, rA, d)					EMIT(0x90000000 | ((rS) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 #define PPCC_STMW(rS, rA, d)				EMIT(0xBC000000 | ((rS) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 #define PPCC_LHA(rD, rA, d)					EMIT(0xA8000000 | ((rD) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
+#define PPCC_LHZ(rD, rA, d)					EMIT(0xA0000000 | ((rD) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 #define PPCC_LWZ(rD, rA, d)					EMIT(0x80000000 | ((rD) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 #define PPCC_LMW(rD, rA, d)					EMIT(0xB8000000 | ((rD) << 21) | ((rA) << 16) | ((d) & 0xFFFF))
 
 
 //Helper inst
-#define PPCC_MOV(rD, rA)					PPCC_ORI(rD, rA, 0x0)
+#define PPCC_MR(rD, rA)					PPCC_OR(rD, rA, rA)
 #define PPCC_CLEAR(rD)						PPCC_ANDI(rD, rD, 0x0)
 
 //Extend signed immediate

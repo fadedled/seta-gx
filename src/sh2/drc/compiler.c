@@ -16,11 +16,9 @@
 #include "../../drc/emit_ppc.inc"
 #include "../sh2.h"
 #include "compiler.h"
-#include "ogc/pad.h"
-#include "ogc/video.h"
 #include <malloc.h>
 #include <stdlib.h>
-
+#include <gccore.h>
 
 extern void jit_exit();
 extern void jit_export_regs();
@@ -32,7 +30,7 @@ extern void jit_macw();
 extern void jit_idle_loop0();
 #define MAX_BLOCK_INST	1024			/* NOTE: change this value eventually */
 #define BLOCK_ARR_SIZE	(4*1024*1024)/2		//TODO:x16?
-#define DRC_CODE_SIZE	1024*1024		/* 4Mb of instructions */
+#define DRC_CODE_SIZE	256*1024		/* 4Mb of instructions */
 
 /*Instruction metadata
  * we can get an instruction and store its metadata with information
@@ -118,9 +116,9 @@ enum InstFlagCode {
 typedef u32 (*DrcCode)(void *shctx);
 void drc_MarkCodePage(u32 addr);
 extern SH2 *sh_ctx;
-
-u32 *drc_code;
-u32 *drc_blocks;
+#define DRC_CODE_START			4
+u32 drc_code[DRC_CODE_SIZE];
+u16 *drc_blocks;
 u32 ifc_array[4*1024] ATTRIBUTE_ALIGN(32);	//8k instructions
 
 u32 drc_code_pos = 0;
@@ -138,7 +136,7 @@ u32 pc_breakpoint_val = 0;
 u32 pc_prev_pos = 0;
 u32 pc_prev[MAX_PREV];
 
-u32 HashGet(u32 key);
+extern u16* HashCalcBlock(u32 key);
 
 #define PPCE_LOAD(rA, name)		PPCC_LWZ(rA, GP_CTX, offsetof(SH2, name))
 #define PPCE_SAVE(rA, name)		PPCC_STW(rA, GP_CTX, offsetof(SH2, name))
@@ -369,10 +367,10 @@ u32 HashGet(u32 key);
 
 
 #define SH2JIT_DIV1 /* DIV1 Rm,Rn  0011nnnnmmmm0100 */ \
-	PPCC_MOV(3, rn); \
-	PPCC_MOV(4, rm); \
+	PPCC_MR(3, rn); \
+	PPCC_MR(4, rm); \
 	PPCC_BL(jit_div1); \
-	PPCC_MOV(rn, 3); \
+	PPCC_MR(rn, 3); \
 
 
 #define SH2JIT_DMULS 				/* DMULS.L Rm,Rn  0011nnnnmmmm1101 */ \
@@ -392,24 +390,24 @@ extern void sh2_int_MACL(SH2 *sh, u32 inst);
 extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 #define SH2JIT_MACL /* MAC.L @Rm+,@Rn+  0000nnnnmmmm1111 */ \
-	PPCC_MOV(3, rn);							/*Rn -> address*/ \
+	PPCC_MR(3, rn);							/*Rn -> address*/ \
 	PPCC_BL(sh2_Read32);						/*Read addr*/ \
 	PPCE_SAVE(3, tmp);							/*value -> TMP*/ \
 	PPCC_ADDI(rn, rn, 4);						 \
-	PPCC_MOV(3, rm);							/*Rm -> address*/ \
+	PPCC_MR(3, rm);							/*Rm -> address*/ \
 	PPCC_BL(sh2_Read32);						/*Read addr*/ \
-	PPCC_MOV(4, 3);								/*value -> TMP2*/ \
+	PPCC_MR(4, 3);								/*value -> TMP2*/ \
 	PPCE_LOAD(3, tmp);							/* restore TMP*/ \
 	PPCC_ADDI(rm, rm, 4);						 \
 	PPCC_BL(jit_macl); \
 
 #define SH2JIT_MACW /* MAC.W @Rm+,@Rn+  0100nnnnmmmm1111 */ \
-	PPCC_MOV(3, rn);							/*Rn -> address*/ \
+	PPCC_MR(3, rn);							/*Rn -> address*/ \
 	PPCC_BL(sh2_Read16);						/*Read addr*/ \
 	PPCC_EXTSH(3, 3);							/*value -> TMP*/ \
 	PPCE_SAVE(3, tmp);							/*value -> TMP*/ \
 	PPCC_ADDI(rn, rn, 2);						 \
-	PPCC_MOV(3, rm);							/*Rm -> address*/ \
+	PPCC_MR(3, rm);							/*Rm -> address*/ \
 	PPCC_BL(sh2_Read16);						/*Read addr*/ \
 	PPCC_EXTSH(4, 3);							/*value -> TMP2*/ \
 	PPCE_LOAD(3, tmp);							/* restore TMP*/ \
@@ -663,23 +661,20 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_STSMMACH /* STS.L MACH,@–Rn  0100nnnn00000010 */ \
 	PPCC_ADDI(rn, rn, -4);		/*Move address four bytes*/ \
 	PPCC_ORI(3, rn, 0x0);		/*Rn -> address*/ \
-	/* PPCC_ORI(4, GP_MACH, 0x0); */	/*MACH -> value*/ \
 	PPCE_LOAD(4, mach);			 \
 	PPCC_BL(sh2_Write32);		/*Write MACH*/
 
 
 #define SH2JIT_STSMMACL /* STS.L MACL,@–Rn  0100nnnn00010010 */ \
 	PPCC_ADDI(rn, rn, -4);		/*Move address four bytes*/ \
-	PPCC_MOV(3, rn);			/*Rn -> address*/ \
-	/* PPCC_MOV(4, GP_MACL); */		/*MACL -> value*/ \
+	PPCC_MR(3, rn);			/*Rn -> address*/ \
 	PPCE_LOAD(4, macl);			 \
 	PPCC_BL(sh2_Write32);		/*Write MACL*/
 
 
 #define SH2JIT_STSMPR /* STS.L PR,@–Rn  0100nnnn00100010 */ \
 	PPCC_ADDI(rn, rn, -4);		/*Move address four bytes*/ \
-	PPCC_MOV(3, rn);			/*Rn -> address*/ \
-	/* PPCC_MOV(4, GP_PR); */			/*PR -> value*/ \
+	PPCC_MR(3, rn);			/*Rn -> address*/ \
 	PPCE_LOAD(4, pr);			 \
 	PPCC_BL(sh2_Write32);		/*Write PR*/
 
@@ -763,7 +758,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_MOVLP  \
 	PPCC_ORI(3, rm, 0x0);		/*Rm -> address*/ \
 	PPCC_BL(sh2_Read32);		/*Read 32 bit value*/ \
-	PPCC_MOV(rn, 3);			/*read value -> Rn*/ \
+	PPCC_MR(rn, 3);			/*read value -> Rn*/ \
 	if (rn != rm) { PPCC_ADDI(rm, rm, 4); }		/*increment 4 to Rn*/
 
 
@@ -781,7 +776,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 #define SH2JIT_MOVLS0 \
 	PPCC_ADD(3, rn, GP_R0);		/*R0+Rn -> address*/ \
-	PPCC_MOV(4, rm);			/*Rm -> value*/ \
+	PPCC_MR(4, rm);			/*Rm -> value*/ \
 	PPCC_BL(sh2_Write32);		/*Write 32 bit value*/
 
 
@@ -800,7 +795,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_MOVLL0 \
 	PPCC_ADD(3, rm, GP_R0);		/*R0+Rm -> address*/ \
 	PPCC_BL(sh2_Read32);		/*Read 32 bit value*/ \
-	PPCC_MOV(rn, 3);			/*read value -> Rn*/
+	PPCC_MR(rn, 3);			/*read value -> Rn*/
 
 
 #define SH2JIT_MOVI /* MOV #imm,Rn  1110nnnniiiiiiii */ \
@@ -813,24 +808,16 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 		PPCC_ADDI(rn, 0, sh2_Read16(iaddr)); \
 	} else { \
 		u32 val = (u32) sh2_GetPCAddr(iaddr); \
-		PPCC_ADDIS(rn, 0, (val >> 16));		/*Set high imm 16 bits */ \
-		PPCC_ORI(rn, rn, val);				/*Set low imm 16 bits */ \
-		PPCC_LHA(rn, rn, 0); \
+		PPCC_ADDIS(3, 0, (val >> 16) + ((val >> 15) & 1));		/*Set high imm 16 bits */ \
+		PPCC_LHA(rn, 3, val); 									/*Load shifted with low imm 16 bits */ \
 	} \
 
 
 #define SH2JIT_MOVLI /* MOV.L @(disp,PC),Rn  1101nnnndddddddd */ \
 	u32 iaddr = ((curr_pc + 4) & 0xFFFFFFFC) + ((disp & 0xFF) << 2); \
-	if (1) { \
-		u32 val = (u32) sh2_GetPCAddr(iaddr); \
-		PPCC_ADDIS(3, 0, (val >> 16));		/*Set high imm 16 bits */ \
-		PPCC_ORI(3, 3, val);				/*Set low imm 16 bits */ \
-		PPCC_LWZ(rn, 3, 0); \
-	} else { \
-		u32 val = sh2_Read32(iaddr); \
-		PPCC_ADDIS(rn, 0, (val >> 16));		/*Set high imm 16 bits */ \
-		PPCC_ORI(rn, rn, val);				/*Set low imm 16 bits */ \
-	} \
+	u32 val = (u32) sh2_GetPCAddr(iaddr); \
+	PPCC_ADDIS(3, 0, (val >> 16) + ((val >> 15) & 1));		/*Set high imm 16 bits */ \
+	PPCC_LWZ(rn, 3, val); 									/*Load shifted with low imm 16 bits */ \
 
 
 
@@ -852,7 +839,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCE_LOAD(GP_GBR, gbr);						 \
 	PPCC_ADDI(3, GP_GBR, (disp & 0xFF) << 2);	/*Set GBR+disp -> addr */ \
 	PPCC_BL(sh2_Read32);						/*Read 32 bit value*/ \
-	PPCC_MOV(GP_R0, 3);							/* Move to R0 */
+	PPCC_MR(GP_R0, 3);							/* Move to R0 */
 
 
 #define SH2JIT_MOVBSG /* MOV.B R0,@(disp,GBR)  11000000dddddddd */ \
@@ -872,7 +859,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_MOVLSG /* MOV.L R0,@(disp,GBR)  11000010dddddddd */ \
 	PPCE_LOAD(GP_GBR, gbr);						 \
 	PPCC_ADDI(3, GP_GBR, (disp & 0xFF) << 2);	/*GBR+(disp*4) -> address*/ \
-	PPCC_MOV(4, GP_R0);							/*R0 -> value*/ \
+	PPCC_MR(4, GP_R0);							/*R0 -> value*/ \
 	PPCC_BL(sh2_Write32);						/*Write 32 bit value*/
 
 
@@ -890,7 +877,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 #define SH2JIT_MOVLS4 /* MOV.L Rm,@(disp,Rn)  0001nnnnmmmmdddd */ \
 	PPCC_ADDI(3, rn, (disp & 0xF) << 2);	/*Rn+(disp*4) -> address*/ \
-	PPCC_MOV(4, rm);						/*Rm -> value*/ \
+	PPCC_MR(4, rm);						/*Rm -> value*/ \
 	PPCC_BL(sh2_Write32);					/*Write 32 bit value*/
 
 
@@ -909,7 +896,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_MOVLL4 /* MOV.L @(disp,Rm),Rn  0101nnnnmmmmdddd */ \
 	PPCC_ADDI(3, rm, (disp & 0xF) << 2);	/*Rm+(disp*4) -> address*/ \
 	PPCC_BL(sh2_Read32);					/*Read 32 bit value*/ \
-	PPCC_MOV(rn, 3);						/*Result -> R0*/
+	PPCC_MR(rn, 3);						/*Result -> R0*/
 
 
 
@@ -937,13 +924,10 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCC_BCT(2, 6); 							/*Branch if true (T==0) */ \
 	{ \
 		u32 dst_addr = curr_pc+2; \
-		u32 sector = ((dst_addr >> 23) & 0xC) | ((dst_addr >> 20) & 0x2); \
-		sector = (((0x8FF5 << sector) << 5) & 0x180000); \
-		u32 drc_indx = ((dst_addr >> 1) & 0x7FFFF) | sector; \
-		u32 blk_address = (u32) &drc_blocks[drc_indx]; /* TODO: Can use the initial drc_indx since it can't be that far */ \
+		u32 blk_address = (u32) HashCalcBlock(dst_addr); /* TODO: Can use the initial drc_indx since it can't be that far */ \
 		PPCE_SAVE(GP_PC, pc);						/* Save PC */ \
-		PPCC_ADDIS(4, 0, (blk_address) >> 16);	/*Set high imm 16 bits */ \
-		PPCC_ORI(4, 4, blk_address);			/*Set low imm 16 bits */ \
+		PPCC_ADDIS(4, 0, (blk_address >> 16) + ((blk_address >> 15) & 1));	/*Set high imm 16 bits */ \
+		PPCC_LHZ(4, 4, blk_address);								/*Set low imm 16 bits */ \
 		PPCC_ADDI(3, 0, curr_cycles + 1); 			/*Return cycles in block*/ \
 		PPCC_B(jit_known_dest_endblock_test); /*End block with known jump address*/ \
 	} \
@@ -959,13 +943,10 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCC_BCT(2, 6); 							/*Branch if true (T==0) */ \
 	{ \
 		u32 dst_addr = curr_pc+2; \
-		u32 sector = ((dst_addr >> 23) & 0xC) | ((dst_addr >> 20) & 0x2); \
-		sector = (((0x8FF5 << sector) << 5) & 0x180000); \
-		u32 drc_indx = ((dst_addr >> 1) & 0x7FFFF) | sector; \
-		u32 blk_address = (u32) &drc_blocks[drc_indx]; /* TODO: Can use the initial drc_indx since it can't be that far */ \
+		u32 blk_address = (u32) HashCalcBlock(dst_addr); /* TODO: Can use the initial drc_indx since it can't be that far */ \
 		PPCE_SAVE(GP_PC, pc);						/* Save PC */ \
-		PPCC_ADDIS(4, 0, (blk_address) >> 16);	/*Set high imm 16 bits */ \
-		PPCC_ORI(4, 4, blk_address);			/*Set low imm 16 bits */ \
+		PPCC_ADDIS(4, 0, (blk_address >> 16) + ((blk_address >> 15) & 1));	/*Set high imm 16 bits */ \
+		PPCC_LHZ(4, 4, blk_address);								/*Set low imm 16 bits */ \
 		PPCC_ADDI(3, 0, curr_cycles + 1); 			/*Return cycles in block*/ \
 		PPCC_B(jit_known_dest_endblock_test); /*End block with known jump address*/ \
 	} \
@@ -1014,13 +995,10 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCC_BCF(2, 6); 							/*Branch if false (T!=0) */ \
 	{ \
 		u32 dst_addr = curr_pc+2; \
-		u32 sector = ((dst_addr >> 23) & 0xC) | ((dst_addr >> 20) & 0x2); \
-		sector = (((0x8FF5 << sector) << 5) & 0x180000); \
-		u32 drc_indx = ((dst_addr >> 1) & 0x7FFFF) | sector; \
-		u32 blk_address = (u32) &drc_blocks[drc_indx]; /* TODO: Can use the initial drc_indx since it can't be that far */ \
+		u32 blk_address = (u32) HashCalcBlock(dst_addr); /* TODO: Can use the initial drc_indx since it can't be that far */ \
 		PPCE_SAVE(GP_PC, pc);						/* Save PC */ \
-		PPCC_ADDIS(4, 0, (blk_address) >> 16);	/*Set high imm 16 bits */ \
-		PPCC_ORI(4, 4, blk_address);			/*Set low imm 16 bits */ \
+		PPCC_ADDIS(4, 0, (blk_address >> 16) + ((blk_address >> 15) & 1));	/*Set high imm 16 bits */ \
+		PPCC_LHZ(4, 4, blk_address);								/*Set low imm 16 bits */ \
 		PPCC_ADDI(3, 0, curr_cycles + 1); 			/*Return cycles in block*/ \
 		PPCC_B(jit_known_dest_endblock_test); /*End block with known jump address*/ \
 	} \
@@ -1036,13 +1014,10 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCC_BCF(2, 6); 							/*Branch if false (T!=0) */ \
 	{ \
 		u32 dst_addr = curr_pc+2; \
-		u32 sector = ((dst_addr >> 23) & 0xC) | ((dst_addr >> 20) & 0x2); \
-		sector = (((0x8FF5 << sector) << 5) & 0x180000); \
-		u32 drc_indx = ((dst_addr >> 1) & 0x7FFFF) | sector; \
-		u32 blk_address = (u32) &drc_blocks[drc_indx]; /* TODO: Can use the initial drc_indx since it can't be that far */ \
+		u32 blk_address = (u32) HashCalcBlock(dst_addr); /* TODO: Can use the initial drc_indx since it can't be that far */ \
 		PPCE_SAVE(GP_PC, pc);						/* Save PC */ \
-		PPCC_ADDIS(4, 0, (blk_address) >> 16);	/*Set high imm 16 bits */ \
-		PPCC_ORI(4, 4, blk_address);			/*Set low imm 16 bits */ \
+		PPCC_ADDIS(4, 0, (blk_address >> 16) + ((blk_address >> 15) & 1));	/*Set high imm 16 bits */ \
+		PPCC_LHZ(4, 4, blk_address);								/*Set low imm 16 bits */ \
 		PPCC_ADDI(3, 0, curr_cycles + 1); 			/*Return cycles in block*/ \
 		PPCC_B(jit_known_dest_endblock_test); /*End block with known jump address*/ \
 	} \
@@ -1063,7 +1038,7 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 
 #define SH2JIT_RTE 			/* RTE  0000000000101011 */ \
-	PPCC_MOV(3, GP_R(15));					/*R15 -> address*/ \
+	PPCC_MR(3, GP_R(15));					/*R15 -> address*/ \
 	PPCC_BL(sh2_Read32);					/*Read 32 bit value*/ \
 	PPCE_SAVE(3, pc);						/* @(R15) -> Save PC */ \
 	PPCC_ADDI(3, GP_R(15), 0x4);			/*R15 + 4 -> address*/ \
@@ -1093,10 +1068,10 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 
 #define SH2JIT_SWAPB 		/* SWAP.B Rm,Rn  0110nnnnmmmm1000 */ \
-	PPCC_MOV(GP_TMP, rm);					/*Store in temporal reg */ \
+	PPCC_MR(GP_TMP, rm);					/*Store in temporal reg */ \
 	PPCC_RLWIMI(GP_TMP, rm, 8, 16, 24);		/*shift to left lower 8 bits*/ \
 	PPCC_RLWIMI(GP_TMP, rm, 32-8, 24, 31);	/*shift to right higher 8 bits*/ \
-	PPCC_MOV(rn, GP_TMP); \
+	PPCC_MR(rn, GP_TMP); \
 
 
 #define SH2JIT_SWAPW 		/* SWAP.W Rm,Rn  0110nnnnmmmm1001 */ \
@@ -1104,19 +1079,19 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 
 
 #define SH2JIT_TAS 			/* TAS.B @Rn  0100nnnn00011011 */ \
-	PPCC_MOV(3, rn);						/* -> address*/ \
+	PPCC_MR(3, rn);						/* -> address*/ \
 	PPCC_BL(sh2_Read8);						/*Read addr*/ \
 	PPCC_CNTLZW(GP_TMP, 3);					/*Compare to zero (32 if is zero)*/ \
 	PPCC_RLWIMI(GP_SR, GP_TMP, 27, 31, 31); /*Rotate left to Store bit 5 in T*/ \
 	PPCC_ORI(4, 3, 0x80);					/*(TMP | 0x80) -> value*/ \
-	PPCC_MOV(3, rn);						/* -> address*/ \
+	PPCC_MR(3, rn);						/* -> address*/ \
 	PPCC_BL(sh2_Write8);					/*Write 8bit value */
 
 
 #define SH2JIT_TRAPA 		/* TRAPA #imm  11000011iiiiiiii */ \
 	u32 dispimm = (imm & 0xFF) << 2;		\
 	PPCC_ADDI(3, GP_R(15), -4);				/*R15 - 4 -> address*/ \
-	PPCC_MOV(4, GP_SR);						/*SR -> value*/ \
+	PPCC_MR(4, GP_SR);						/*SR -> value*/ \
 	PPCC_BL(sh2_Write32);					/*Write 32bit value*/ \
 	PPCC_ADDI(3, GP_R(15), -8);				/*R15 - 8 -> address*/ \
 	PPCC_ADDIS(4, 0, (curr_pc+2) >> 16);	/*Load PC-2 immediate -> value*/ \
@@ -1126,7 +1101,6 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCE_LOAD(GP_VBR, vbr);					 \
 	PPCC_ADDI(3, GP_VBR, dispimm);			/* VBR + dispimm -> address*/ \
 	PPCC_BL(sh2_Read32);					/*Read addr*/ \
-	/* PPCC_MOV(GP_PC, 3); */				/*Result -> PC*/ \
 	PPCE_SAVE(3, pc);						/* Save PC */
 
 #define SH2JIT_TST			/* TST Rm,Rn  0010nnnnmmmm1000 */ \
@@ -1153,13 +1127,13 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 #define SH2JIT_XTRCT		/* XTRCT Rm,Rn  0010nnnnmmmm1101 */ \
 	PPCC_RLWINM(GP_TMP, rn, 16, 16, 31); 	/*Shift Rn*/ \
 	PPCC_RLWIMI(GP_TMP, rm, 16, 0, 15); 	/*Store shifted Rm in Rn*/ \
-	PPCC_MOV(rn, GP_TMP); 	/*Store shifted Rm in Rn*/
+	PPCC_MR(rn, GP_TMP); 	/*Store shifted Rm in Rn*/
 	//XXX: Maybe could be done in two instructions.
 
 #define SH2JIT_ILLEGAL		/* Illegal instruciton handler */ \
 	u32 vector = (4 + ((ifc_array[i] & IFC_ILGL_BRANCH) >> 8)) << 2;	/*4 if only illegal 6 if branch value*/	\
 	PPCC_ADDI(3, GP_R(15), -4);			/*R15 - 4 -> address*/ \
-	PPCC_MOV(4, GP_SR);					/*SR -> value*/ \
+	PPCC_MR(4, GP_SR);					/*SR -> value*/ \
 	PPCC_BL(sh2_Write32);				/*Write 32bit value*/ \
 	PPCC_ADDI(3, GP_R(15), -8);			/*R15 - 8 -> address*/ \
 	PPCC_ADDIS(4, 0, (curr_pc+2) >> 16);	/*Load PC+2 immediate -> value*/ \
@@ -1169,7 +1143,6 @@ extern void sh2_int_MACW(SH2 *sh, u32 inst);
 	PPCE_LOAD(3, vbr);				 \
 	PPCC_ADDI(3, 3, vector);		/* VBR + dispimm -> address*/ \
 	PPCC_BL(sh2_Read32);				/*Read addr*/ \
-	/* PPCC_MOV(GP_PC, 3); */			/*Result -> PC*/ \
 	PPCE_SAVE(3, pc);				/* Save PC */ \
 
 
@@ -1222,7 +1195,7 @@ u16* _jit_GenIFCBlock(u32 addr)
 	block_data.jump_reg = 0;
 	u32 has_write = 0;
 	u32 dt_used = 0;
-	u32 last_t = 0;
+	//u32 last_t = 0;
 	while (bstate != BSTATE_END) {
 		u16 inst = *(inst_ptr++);
 		u32 ifc = 0;
@@ -1470,10 +1443,27 @@ u32 _jit_check_idleloop(u32 addr)
 {
 	u32 *instr_ptr = (u32*) sh2_GetPCAddr(addr);
 	//Test for idle_loop0
-	if (instr_ptr[0] == 0xC6F3400b &&
-		instr_ptr[1] == 0x0009C413 &&
-		instr_ptr[2] == 0x401189F9) {
-		return (u32) jit_idle_loop0;
+	if (instr_ptr[0] == 0xC6F3400bu &&
+		instr_ptr[1] == 0x0009C413u &&
+		instr_ptr[2] == 0x401189F9u) {
+
+		//Default code for generating the block
+		u32 *icache_ptr = &drc_code[drc_code_pos];
+		u32 *blk = icache_ptr;
+		u32 iblock_pos = ((u32) icache_ptr) & ~0x1F;
+
+		PPCC_B(jit_idle_loop0);		/* Branch to idle loop */
+
+		s32 len = ((u8*) icache_ptr - (u8*) blk);
+		DCStoreRange((void*) iblock_pos, 0x20);
+		ICInvalidateRange((void*) iblock_pos, 0x20);
+		u32 sector =  ((addr >> 23) & 0xC) | ((addr >> 20) & 0x2);
+		sector = (((0x8FF5 << sector) << 5) & 0x180000);
+		u32 drc_indx = ((addr >> 1) & 0x7FFFF) | sector;
+		drc_blocks[drc_indx] = (drc_code_pos >> 2) & 0xFFFF;
+		drc_code_pos += (len + 3) >> 2; //align to 4 instructions
+
+		return (u32) jit_idle_loop0; // Return the loop address
 	}
 
 
@@ -1491,8 +1481,8 @@ u32 _jit_GenBlock(u32 addr)
 	sector = (((0x8FF5 << sector) << 5) & 0x180000);
 	u32 drc_indx = ((addr >> 1) & 0x7FFFF) | sector;
 
+	//Check for common idle loops, this generates the code to branch to the loop
 	if ((blk = _jit_check_idleloop(addr))) {
-		drc_blocks[drc_indx] = blk;
 		return blk;
 	}
 
@@ -1505,12 +1495,12 @@ u32 _jit_GenBlock(u32 addr)
 	u32 *icache_ptr = &drc_code[drc_code_pos];
 	//u32 *iblock_arr = iblock;
 
-	u32 reg_count = 1;
-	for (u32 i = 0; i < 16; ++i) {
-		if ((block_data.ld_regs >> i) & 1) {
-			reg_count++;
-		}
-	}
+	//u32 reg_count = 1;
+	//for (u32 i = 0; i < 16; ++i) {
+	//	if ((block_data.ld_regs >> i) & 1) {
+	//		reg_count++;
+	//	}
+	//}
 
 	for (u32 i = 0; i < block_data.instr_count; ++i) {
 		u16 inst = *(inst_ptr++);
@@ -1677,25 +1667,18 @@ u32 _jit_GenBlock(u32 addr)
 		++curr_cycles;	//At least one cycle
 	}
 
-#if 1
+
 	if (block_data.entry_addr) {
-#else
-	if (0) {
-#endif
-		//block is idle then set cycles to zero and return
+		//block is an idle block then set cycles to zero and return
 		PPCC_ADDI(GP_TMP, 0, 0);
 		PPCE_SAVE(GP_TMP, cycles);
 		PPCC_B(jit_exit); //Stop excecution
 	} else if (block_data.dest_addr) {
-		//Block jumps to a known address (TODO: loops back for now, should apply to all PC relative jumps)
-		u32 sector = ((block_data.dest_addr >> 23) & 0xC) | ((block_data.dest_addr >> 20) & 0x2);
-		sector = (((0x8FF5 << sector) << 5) & 0x180000);
-		u32 drc_indx = ((block_data.dest_addr >> 1) & 0x7FFFF) | sector;
-		u32 blk_address = (u32) &drc_blocks[drc_indx];
-		PPCC_ADDIS(4, 0, (blk_address) >> 16);	/*Set high imm 16 bits */ \
-		PPCC_ORI(4, 4, blk_address);			/*Set low imm 16 bits */ \
-		PPCC_ADDI(3, 0, curr_cycles); //Return cycles in block
-		PPCC_B(jit_known_dest_endblock_test); //End block with known jump address
+		u32 blk_address = (u32) HashCalcBlock(block_data.dest_addr); /* TODO: Can use the initial drc_indx since it can't be that far */ \
+		PPCC_ADDIS(4, 0, (blk_address >> 16) + ((blk_address >> 15) & 1));	/*Set high imm 16 bits */ \
+		PPCC_LHZ(4, 4, blk_address);								/*Set low imm 16 bits */ \
+		PPCC_ADDI(3, 0, curr_cycles); 			/*Return cycles in block*/ \
+		PPCC_B(jit_known_dest_endblock_test); /*End block with known jump address*/ \
 	} else {
 		PPCC_ADDI(3, 0, curr_cycles); //Return cycles in block
 		PPCC_B(jit_endblock_test); //End block
@@ -1709,21 +1692,29 @@ u32 _jit_GenBlock(u32 addr)
 	u32 iblock_pos = ((u32) blk) & ~0x1F;
 	DCStoreRange((void*) iblock_pos, len + 0x20);
 	ICInvalidateRange((void*) iblock_pos, len + 0x20);
-	drc_blocks[drc_indx] = blk;
-	drc_code_pos += len >> 2;
+	drc_blocks[drc_indx] = (drc_code_pos >> 2) & 0xFFFF;
+	drc_code_pos += (((len + 0xF) >> 2) & ~0x3); //align to 4 instructions
 
-	return blk;
+	return blk; // Return generated codeblock
 }
 
 
 void sh2_DrcInit(void)
 {
-	if (!drc_code) {
-		drc_code = memalign(32, DRC_CODE_SIZE*sizeof(*drc_code));
-	}
 	if (!drc_blocks) {
 		drc_blocks = memalign(32, BLOCK_ARR_SIZE*sizeof(drc_blocks));
 	}
+
+	//Default code for generating the block
+	u32 *icache_ptr = &drc_code[0];
+	PPCE_LOAD(3, pc);			/* load pc-address */
+	PPCC_BL(_jit_GenBlock);		/* generate new block */
+	PPCC_MTCTR(3);				/* load new block to ctr reg */
+	PPCC_BCTR();				/* jump to ctr reg */
+	u32 iblock_pos = ((u32) drc_code) & ~0x1F;
+	DCStoreRange((void*) iblock_pos, 0x20);
+	ICInvalidateRange((void*) iblock_pos, 0x20);
+
 	HashClearAll();
 }
 
@@ -1733,17 +1724,7 @@ void sh2_DrcReset(void)
 	HashClearAll();
 }
 
-inline void HashWRAMClearKey16(u32 addr)
-{
-	drc_blocks[addr >> 1] = (u32) _jit_GenBlock;
-}
-
-inline void HashWRAMClearKey32(u32 addr)
-{
-	u32 i = addr >> 1;
-	drc_blocks[i+1] = (drc_blocks[i] = (u32) _jit_GenBlock);
-}
-
+/*
 u32 HashGet(u32 addr)
 {
 	//DEBUG..
@@ -1778,9 +1759,9 @@ u32 HashGet(u32 addr)
 	//	case 0x31: sector = 0x180000; break;
 	//}
 	//u32 sector = (0x30240000 >> 1) >> ((((addr >> 21) & 1) | ((addr >> 24) & 6)) << 1);
-	u32 sector =  ((addr >> 23) & 0xC) | ((addr >> 20) & 0x2);
-	sector = (((0x8FF5 << sector) << 5) & 0x180000);
-	u32 i = ((addr >> 1) & 0x7FFFF) | sector;
+	u32 sector =  (((addr >> 23) & 0xC) | ((addr >> 20) & 0x2)) + 6;
+	sector = ((0x8FF5 << sector) & 0x200000);
+	u32 i = (addr & 0xFFFFE) | sector;
 	//u32 i = (((key >> 1) & 0x7FFFF) | ((key >> 6) & 0x180000)) & (BLOCK_ARR_SIZE - 1);
 //
 	//if (drc_blocks[i] & 1) { // consider not compiled block
@@ -1788,8 +1769,10 @@ u32 HashGet(u32 addr)
 	//	//pc_breakpoint_val = key;
 	//}
 	//drc_code_pos = 0;
-	return drc_blocks[i];
+	return (u32) (drc_code + ((u32)(*((u16*)((u8*)drc_blocks + i))) << 4));
 }
+*/
+
 
 void HashClearRange(u32 start_addr, u32 len)
 {
@@ -1821,16 +1804,16 @@ void HashClearRange(u32 start_addr, u32 len)
 	for (u32 addr = start_addr; addr <= end_addr; addr+=2) {
 		//u32 sector = (0x30240000 >> 1) >> ((((addr >> 21) & 1) | ((addr >> 24) & 6)) << 1);
 		u32 i = ((addr >> 1) & 0x7FFFF) | sector;
-		drc_blocks[i] = (u32) _jit_GenBlock;
+		drc_blocks[i] = 0;
 	}
 }
 
 void HashClearAll(void)
 {
 	for (u32 i = 0; i < BLOCK_ARR_SIZE; ++i) {
-		drc_blocks[i] = (u32) _jit_GenBlock;
+		drc_blocks[i] = 0;
 	}
-	drc_code_pos = 0;
+	drc_code_pos = DRC_CODE_START;
 }
 
 

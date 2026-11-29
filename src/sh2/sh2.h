@@ -16,6 +16,11 @@
 #ifndef __SH2_H__
 #define __SH2_H__
 
+
+#define MAX_INTERRUPTS 	64 	//TODO: CHECK THIS
+
+#ifndef _ASM
+
 #include <gctypes.h>
 
 //===================================
@@ -24,6 +29,7 @@
 #define SH2_FLAG_SLAVE				0x8000
 #define SH2_FLAG_IDLE				0x02
 #define SH2_FLAG_SLEEPING			0x04
+#define SH2_FLAG_ENABLED			0x08
 #define SH2_FLAG_SET(sh, flag)		((sh)->flags |=  (flag))
 #define SH2_FLAG_CLR(sh, flag)		((sh)->flags &= ~(flag))
 
@@ -204,16 +210,12 @@
 #define OCR_RTCOR		ADDR_32(sh->on_chip + OC_RTCOR)
 
 
-
-#define MAX_INTERRUPTS 	64 	//TODO: CHECK THIS
-
 //#define EXT_IMM8(imm)		(((s32)(imm << 24)) >> 24)
 //#define EXT_IMM12(imm)		(((s32)(imm << 20)) >> 20)
 
 
 typedef struct SH2_tag
 {
-	//
 	u32 r[16];
 	u32 sr;
 	u32 pc;
@@ -224,9 +226,7 @@ typedef struct SH2_tag
 	u32 macl;
 	u32 tmp;
 
-	u32 delay_slot;
 	s32 cycles; //There are no negative cycles, this is for underflow reasons
-	s32 cycles_leftover;
 	u32 flags;
 
 	u32 frc_leftover;
@@ -236,13 +236,15 @@ typedef struct SH2_tag
 
 	//u32 wdt_cntl; // isenable (OC_WTCSR & 0x20), isinterval (~OC_WTCSR & 0x40)
 	//XXX: Interrupt stuff
-	u16 *inst_addr;
 	u32 iqr_count;
 	u16 iqr[MAX_INTERRUPTS];
-
 	u32 address_arr[0x100];		/*Address Array*/
 	u8 on_chip[0x200];			/*On-chip peripheral modules*/
 	u8 cache[0x1000];			/*Data Cache Array*/
+
+	//Extra stuff
+	u8  *mem_ids;		//mem access ids
+	u32 *mem_handlers;  //32bytes
 } SH2;
 
 
@@ -281,5 +283,27 @@ void sh2_SSH2InputCaptureWrite16(u32 addr, u16 data);
 void __OpenSH2Writer(void);
 void __CloseSH2Writer(void);
 void __WriteSH2(void);
+
+
+#else /* _AS */
+#define SH2_SR_OFS			(16*4)
+#define SH2_PC_OFS			(17*4)
+#define SH2_PR_OFS			(18*4)
+#define SH2_GBR_OFS 		(19*4)
+#define SH2_VBR_OFS 		(20*4)
+#define SH2_MACH_OFS 		(21*4)
+#define SH2_MACL_OFS 		(22*4)
+#define SH2_TMP_OFS 		(23*4)
+
+#define SH2_CYCLES_OFS 		(24*4)
+#define SH2_FLAGS_OFS 		(25*4)
+
+#define SH2_IQRCOUNT_OFS	(30*4)
+#define SH2_IQR_ARR_OFS 	(31*4)
+#define SH2_ADDR_ARR_OFS 	(SH2_IQR_ARR_OFS + (MAX_INTERRUPTS*2))
+#define SH2_ONCHIP_OFS 		(SH2_ADDR_ARR_OFS + (0x100*4))
+#define SH2_CACHE_OFS 		(SH2_ONCHIP_OFS + 0x200)
+
+#endif /* _AS */
 
 #endif /* __SH2_H__ */

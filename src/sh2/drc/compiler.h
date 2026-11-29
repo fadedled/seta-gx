@@ -17,10 +17,9 @@
 #ifndef __SH2_COMPILER_H__
 #define __SH2_COMPILER_H__
 
-#include <gccore.h>
+#include "../sh2.h"
 
-
-extern u32 *drc_blocks;
+extern u16 *drc_blocks;
 
 void HashClearAll(void);
 void HashSetDirty(u32 key);

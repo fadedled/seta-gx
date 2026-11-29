@@ -79,9 +79,10 @@ void sh2_Deinit(void)
 
 void sh2_PowerOn(SH2 *sh)
 {
-	sh->pc = mem_Read32(sh->vbr + 0x0);	//Get from vector address table
-	sh->r[15] = mem_Read32(sh->vbr + 0x4); //Get from vector address table
+	sh->pc = sh2_Read32(sh->vbr + 0x0);	//Get from vector address table
+	sh->r[15] = sh2_Read32(sh->vbr + 0x4); //Get from vector address table
 	//__OpenSH2Writer();
+	SH2_FLAG_SET(sh, SH2_FLAG_ENABLED);
 }
 
 
@@ -97,7 +98,6 @@ void sh2_Reset(SH2 *sh)
 	sh->pr = 0x0;
 	sh->sr = 0xF0;
 
-	sh->delay_slot = 0;
 	sh->cycles = 0;
 
 	sh->frc_leftover = 0;
@@ -105,6 +105,7 @@ void sh2_Reset(SH2 *sh)
 	sh->wdt_shift = 1;
 	sh->wdt_stat = 0x60;
 
+	SH2_FLAG_CLR(sh, SH2_FLAG_ENABLED);
 	memset(sh->iqr, 0, sizeof(sh->iqr));
 	sh->iqr_count = 0;
 
@@ -425,7 +426,7 @@ void sh2_DMAExec(SH2 *sh)
 u8 sh2_OnchipRead8(u32 addr)
 {
 	SH2 * const sh = sh_ctx;
-	switch(addr) {
+	switch(addr & 0x1FF) {
 		case 0x000: return OCR_SMR;
 		case 0x001: return OCR_BRR;
 		case 0x002: return OCR_SCR;
@@ -474,7 +475,7 @@ u8 sh2_OnchipRead8(u32 addr)
 u16 sh2_OnchipRead16(u32 addr)
 {
 	SH2 * const sh = sh_ctx;
-	switch(addr) {
+	switch(addr & 0x1FF) {
 		case 0x060: return OCR_IPRB;
 		case 0x062: return OCR_VCRA;
 		case 0x064: return OCR_VCRB;
@@ -497,7 +498,7 @@ u16 sh2_OnchipRead16(u32 addr)
 u32 sh2_OnchipRead32(u32 addr)
 {
 	SH2 * const sh = sh_ctx;
-	switch (addr) {
+	switch (addr & 0x1FF) {
 		case 0x100: case 0x120: return OCR_DVSR;
 		case 0x104: case 0x124: return OCR_DVDNTL;
 		case 0x108: case 0x128: return OCR_DVCR;
@@ -531,7 +532,7 @@ u32 sh2_OnchipRead32(u32 addr)
 void sh2_OnchipWrite8(u32 addr, u8 val)
 {
 	SH2 * const sh = sh_ctx;
-	switch(addr) {
+	switch(addr & 0x1FF) {
 		//Is this needed? v
 		case 0x000: OCR_SMR = val; break;
 		case 0x001: OCR_BRR = val; break;
@@ -579,7 +580,7 @@ void sh2_OnchipWrite8(u32 addr, u8 val)
 void sh2_OnchipWrite16(u32 addr, u16 val)
 {
 	SH2 * const sh = sh_ctx;
-	switch(addr) {
+	switch(addr & 0x1FF) {
 		case 0x060: {OCR_IPRB = val & 0xFF00;} break;
 		case 0x062: {OCR_VCRA = val & 0x7F7F;} break;
 		case 0x063: {OCR_VCRB = val & 0x7F7F;} break;
@@ -784,7 +785,7 @@ static inline void _calcDiv64(SH2 *sh, u32 val)
 void sh2_OnchipWrite32(u32 addr, u32 val)
 {
 	const SH2 *sh = sh_ctx;
-	switch(addr) {
+	switch(addr & 0x1FF) {
 		case 0x100:
 		case 0x120: {OCR_DVSR = val;} break;
 		case 0x104: // 32bit / 32bit divide
@@ -1050,6 +1051,7 @@ void sh2_SSH2InputCaptureWrite16(u32 addr, u16 data)
 	}
 }
 
+#if 0
 FILE *sh2_fp;
 u32 sh2_fp_count;
 
@@ -1084,3 +1086,5 @@ void __WriteSH2(void) {
 		__CloseSH2Writer();
 	}
 }
+
+#endif
