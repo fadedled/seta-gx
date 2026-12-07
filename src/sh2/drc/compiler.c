@@ -117,11 +117,12 @@ typedef u32 (*DrcCode)(void *shctx);
 void drc_MarkCodePage(u32 addr);
 extern SH2 *sh_ctx;
 #define DRC_CODE_START			4
+
+u32 drc_code_pos = 0;
 u32 drc_code[DRC_CODE_SIZE];
 u16 *drc_blocks;
 u32 ifc_array[4*1024] ATTRIBUTE_ALIGN(32);	//8k instructions
 
-u32 drc_code_pos = 0;
 u32 _uses_t = 1;			//T bit check must not allways be done
 u32 _jit_opcode = 0;
 u32 rn = 0;
@@ -1450,18 +1451,15 @@ u32 _jit_check_idleloop(u32 addr)
 		//Default code for generating the block
 		u32 *icache_ptr = &drc_code[drc_code_pos];
 		u32 *blk = icache_ptr;
-		u32 iblock_pos = ((u32) icache_ptr) & ~0x1F;
 
 		PPCC_B(jit_idle_loop0);		/* Branch to idle loop */
 
 		s32 len = ((u8*) icache_ptr - (u8*) blk);
-		DCStoreRange((void*) iblock_pos, 0x20);
-		ICInvalidateRange((void*) iblock_pos, 0x20);
-		u32 sector =  ((addr >> 23) & 0xC) | ((addr >> 20) & 0x2);
-		sector = (((0x8FF5 << sector) << 5) & 0x180000);
-		u32 drc_indx = ((addr >> 1) & 0x7FFFF) | sector;
-		drc_blocks[drc_indx] = (drc_code_pos >> 2) & 0xFFFF;
-		drc_code_pos += (len + 3) >> 2; //align to 4 instructions
+		u32 iblock_pos = ((u32) blk) & ~0x1F;
+		DCStoreRange((void*) iblock_pos, len + 0x20);
+		ICInvalidateRange((void*) iblock_pos, len + 0x20);
+		*(HashCalcBlock(addr)) = (drc_code_pos >> 2) & 0xFFFF;
+		drc_code_pos += (((((u32)len) + 0xC) >> 2) & ~0x3); //align to 4 instructions
 
 		return (u32) jit_idle_loop0; // Return the loop address
 	}
@@ -1477,9 +1475,7 @@ u32 _jit_GenBlock(u32 addr)
 	pc_prev_unreached = addr;
 	u32 curr_cycles = 0;
 	u32 curr_pc = addr;
-	u32 sector =  ((addr >> 23) & 0xC) | ((addr >> 20) & 0x2);
-	sector = (((0x8FF5 << sector) << 5) & 0x180000);
-	u32 drc_indx = ((addr >> 1) & 0x7FFFF) | sector;
+
 
 	//Check for common idle loops, this generates the code to branch to the loop
 	if ((blk = _jit_check_idleloop(addr))) {
@@ -1692,8 +1688,8 @@ u32 _jit_GenBlock(u32 addr)
 	u32 iblock_pos = ((u32) blk) & ~0x1F;
 	DCStoreRange((void*) iblock_pos, len + 0x20);
 	ICInvalidateRange((void*) iblock_pos, len + 0x20);
-	drc_blocks[drc_indx] = (drc_code_pos >> 2) & 0xFFFF;
-	drc_code_pos += (((len + 0xF) >> 2) & ~0x3); //align to 4 instructions
+	*(HashCalcBlock(addr)) = (drc_code_pos >> 2) & 0xFFFF;
+	drc_code_pos += (((((u32)len) + 0xC) >> 2) & ~0x3); //align to 4 instructions
 
 	return blk; // Return generated codeblock
 }

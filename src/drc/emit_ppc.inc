@@ -83,6 +83,7 @@
 //Aritmethic/logic ins
 #define PPCC_ADD(rD, rA, rB)				EMIT(0x7C000214 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_ADDCp(rD, rA, rB)				EMIT(0x7C000414 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
+#define PPCC_ADDCOp(rD, rA, rB)				EMIT(0x7C000414 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_ADDO(rD, rA, rB)				EMIT(0x7C000614 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_ADDI(rD, rA, imm)				EMIT(0x38000000 | ((rD) << 21) | ((rA) << 16) | ((imm) & 0xFFFF))
 #define PPCC_ADDIS(rD, rA, imm)				EMIT(0x3C000000 | ((rD) << 21) | ((rA) << 16) | ((imm) & 0xFFFF))
@@ -95,10 +96,13 @@
 #define PPCC_SUBFEO(rD, rA, rB)				EMIT(0x7C000510 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_SUBFZE(rD, rA)					EMIT(0x7C000190 | ((rD) << 21) | ((rA) << 16))
 #define PPCC_MULLW(rD, rA, rB)				EMIT(0x7C0001D6 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
+#define PPCC_MULLWOp(rD, rA, rB)			EMIT(0x7C0005D7 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_MULHW(rD, rA, rB)				EMIT(0x7C000096 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_MULHWU(rD, rA, rB)				EMIT(0x7C000016 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_DIVW(rD, rA, rB)				EMIT(0x7C0003D6 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
+#define PPCC_DIVWOp(rD, rA, rB)				EMIT(0x7C0007D7 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_DIVWU(rD, rA, rB)				EMIT(0x7C000396 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
+#define PPCC_DIVWUOp(rD, rA, rB)			EMIT(0x7C000797 | ((rD) << 21) | ((rA) << 16) | ((rB) << 11))
 #define PPCC_AND(rD, rA, rB)				EMIT(0x7C000038 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_ANDC(rD, rA, rB)				EMIT(0x7C000078 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_ANDp(rD, rA, rB)				EMIT(0x7C000039 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
@@ -110,12 +114,15 @@
 #define PPCC_XORp(rD, rA, rB)				EMIT(0x7C000279 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_XORI(rD, rA, imm)				EMIT(0x68000000 | ((rA) << 21) | ((rD) << 16) | ((imm) & 0xFFFF))
 #define PPCC_NOR(rD, rA, rB)				EMIT(0x7C0000F8 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
+#define PPCC_NORp(rD, rA, rB)				EMIT(0x7C0000F9 | ((rA) << 21) | ((rD) << 16) | ((rB) << 11))
 #define PPCC_NEG(rD, rA)					EMIT(0x7C0000D0 | ((rD) << 21) | ((rA) << 16))
+#define PPCC_NEGp(rD, rA)					EMIT(0x7C0000D1 | ((rD) << 21) | ((rA) << 16))
 #define PPCC_EXTSB(rD, rA)					EMIT(0x7C000774 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_EXTSBp(rD, rA)					EMIT(0x7C000775 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_EXTSH(rD, rA)					EMIT(0x7C000734 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_EXTSHp(rD, rA)					EMIT(0x7C000735 | ((rA) << 21) | ((rD) << 16))
 #define PPCC_RLWINM(rD, rA, shf, mb, me)	EMIT(0x54000000 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11) | ((mb) << 6) | ((me) << 1))
+#define PPCC_RLWINMp(rD, rA, shf, mb, me)	EMIT(0x54000001 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11) | ((mb) << 6) | ((me) << 1))
 #define PPCC_RLWIMI(rD, rA, shf, mb, me)	EMIT(0x50000000 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11) | ((mb) << 6) | ((me) << 1))
 #define PPCC_SRAWI(rD, rA, shf)				EMIT(0x7C000670 | ((rA) << 21) | ((rD) << 16) | ((shf) << 11))
 #define PPCC_CNTLZW(rD, rA)					EMIT(0x7C000034 | ((rA) << 21) | ((rD) << 16))
@@ -148,6 +155,7 @@
 
 //Move inst
 #define PPCC_MFCR(rD)						EMIT(0x7C000026 | ((rD) << 21))
+#define PPCC_MTCRF(rS, mask)				EMIT(0x7C000120 | ((rD) << 21) | ((fields & 0xFF) << 12))
 
 #define PPCC_MTSPR(rS, spr)					EMIT(0x7C0003A6 | ((((spr & 0x1F) << 5) | ((spr >> 5) & 0x1F)) << 11) | ((rS) << 21))
 
