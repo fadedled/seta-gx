@@ -113,7 +113,7 @@ static u8 cs0_4MBRamRead8(u32 addr)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		return cart.data[addr];
+		return cart.data[addr & 0x3FFFFF];
 	}
 	return 0xFF;
 }
@@ -122,7 +122,7 @@ static u16 cs0_4MBRamRead16(u32 addr)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		return *((u16*)(cart.data + addr));
+		return *((u16*)(cart.data + (addr & 0x3FFFFF)));
 	}
 	return 0xFFFF;
 }
@@ -131,7 +131,7 @@ static u32 cs0_4MBRamRead32(u32 addr)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		return *((u32*)(cart.data + addr));
+		return *((u32*)(cart.data + (addr & 0x3FFFFF)));
 	}
 	return 0xFFFFFFFF;
 }
@@ -140,7 +140,7 @@ static void cs0_4MBRamWrite8(u32 addr, u8 val)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		cart.data[addr] = val;
+		cart.data[addr & 0x3FFFFF] = val;
 	}
 }
 
@@ -148,7 +148,7 @@ static void cs0_4MBRamWrite16(u32 addr, u16 val)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		*((u16*)(cart.data + addr)) = val;
+		*((u16*)(cart.data + (addr & 0x3FFFFF))) = val;
 	}
 }
 
@@ -156,7 +156,7 @@ static void cs0_4MBRamWrite32(u32 addr, u32 val)
 {
 	u32 mask = (1 << ((addr >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		*((u32*)(cart.data + addr)) = val;
+		*((u32*)(cart.data + (addr & 0x3FFFFF))) = val;
 	}
 }
 
@@ -164,7 +164,7 @@ static u16* cs0_4MBRamGetPCAddr(u32 pc)
 {
 	u32 mask = (1 << ((pc >> 20) & 0x1F)) & 0xF0;
 	if (mask) {
-		return (u16*)(cart.data + pc);
+		return (u16*)(cart.data + (pc & 0x3FFFFF));
 	}
 	return NULL;
 }
@@ -210,17 +210,17 @@ static u16* cs0_RomGetPCAddr(u32 pc)
 /*CS1 area RW functions (This is used for determining CS0 cart type)*/
 u8 cs1_Read8(u32 addr)
 {
-	return cart.id | (-(addr != 0xFFFFFF));
+	return cart.id | (-((addr & 0xFFFFFF) != 0xFFFFFF));
 }
 
 u16 cs1_Read16(u32 addr)
 {
-	return cart.id | (-(addr != 0xFFFFFE));
+	return cart.id | (-((addr & 0xFFFFFF) != 0xFFFFFE));
 }
 
 u32 cs1_Read32(u32 addr)
 {
-	return cart.id | (-(addr != 0xFFFFFC));
+	return cart.id | (-((addr & 0xFFFFFF) != 0xFFFFFC));
 }
 
 void cs1_Write8(u32 addr, u8 val)   {/*Does nothing*/}
@@ -295,14 +295,4 @@ u32 cart_Init(u32 type, const char * filename)
 	}
 
 	return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void cart_Deinit(void)
-{
-	if (cart.data) {
-		free(cart.data);
-		cart.data = NULL;
-	}
 }

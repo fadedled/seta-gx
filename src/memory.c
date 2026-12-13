@@ -73,7 +73,7 @@ u32 write16_mask[0x800];
 u32 write32_mask[0x800];
 #endif
 
-u8 *wram;
+u8 wram[WRAM_SIZE];
 u8 *bios_rom;
 u8 *bup_ram;
 u8 *unmapped_page;
@@ -408,17 +408,26 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 void mem_allocate(void)
 {
 	//Should be in MEM1
-	wram = (u8*) memalign(PAGE_SIZE, 0x200000);
-	Vdp1FrameBuffer = (u8*) memalign(PAGE_SIZE, 0x80000);
+	//wram = (u8*) memalign(PAGE_SIZE, 0x200000);
 	Vdp1Ram = (u8*) memalign(PAGE_SIZE, 0x80000);
 	unmapped_page = (u8*) memalign(PAGE_SIZE, PAGE_SIZE);
 	//wii_vram = (u8*) memalign(32, 0x80000);	//Should be done in another place
+	//Vdp1FrameBuffer = (u8*) memalign(PAGE_SIZE, 0x80000);
 
 
 	//Should be in MEM2
-	SoundRam = (u8*) memalign(PAGE_SIZE, 0x80000);
-	bios_rom = (u8*) memalign(PAGE_SIZE, 0x80000);
-	bup_ram = (u8*) memalign(PAGE_SIZE, 0x10000);
+	//We allocate about 12 MiB for storing the following:
+	// BIOS ROM  - 512KiB
+	// Sound RAM - 512KiB
+	// VDP1 FB   - 512KiB
+	// Cart Data - 4MiB
+	// BUP RAM   - 32KiB
+	u8 *base = mem2_memalign(PAGE_SIZE, 12*1024*1024);
+	bios_rom = base;
+	Vdp1FrameBuffer = bios_rom + BACKUP_RAM_SIZE;
+	SoundRam = Vdp1FrameBuffer + VDP1_FB_SIZE;
+	cart.data = SoundRam + AUDIO_RAM_SIZE;
+	bup_ram = cart.data + CART_4MB_SIZE;
 }
 
 
@@ -429,28 +438,14 @@ void mem_Init(void)
 	memset(bup_ram, 0x0, BACKUP_RAM_SIZE);
 }
 
-void mem_Deinit(void)
+void mem_Free(void)
 {
-	if (wram) {
-		free(wram);
-	}
-	if (Vdp1FrameBuffer) {
-		free(Vdp1FrameBuffer);
-	}
 	if (Vdp1Ram) {
 		free(Vdp1Ram);
 	}
-	//if (wii_vram) {
-	//	free(wii_vram);
-	//}
-	if (SoundRam) {
-		free(SoundRam);
-	}
 	if (bios_rom) {
-		free(bios_rom);
-	}
-	if (bup_ram) {
-		free(bup_ram);
+		mem2_free(bios_rom);
+		bios_rom = 0;
 	}
 }
 

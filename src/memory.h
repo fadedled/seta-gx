@@ -302,6 +302,8 @@ void FASTCALL mem_WriteNoCache32(u32 addr, u32 val);
 #define WRAM_SIZE			0x200000
 #define BIOS_SIZE			0x80000
 #define BACKUP_RAM_SIZE		0x10000
+#define AUDIO_RAM_SIZE		0x80000
+#define CART_4MB_SIZE		0x400000
 #define PAGE_SIZE			4096
 extern u8 bup_ram_written;
 
@@ -349,9 +351,9 @@ u32 val;
 
 void mem_Init(void);
 void mem_allocate(void);
-void mem_Deinit(void);
+void mem_Free(void);
 
-extern u8 *wram;
+extern u8 wram[WRAM_SIZE];
 extern u8 *bup_ram;
 extern u8 *bios_rom;
 extern u8 *wii_vram;

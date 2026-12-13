@@ -80,6 +80,8 @@ int framelength=16;
 int framecounter;
 u32 mem1_size;
 
+static u32 core_DetectCartridge(char *game_id);
+
 //////////////////////////////////////////////////////////////////////////////
 //Core Scheduler, based on SCU
 
@@ -374,8 +376,8 @@ int	YabauseInit(yabauseinit_struct *init)
 	}
 
 	Cs2GetRegionID(); //for getting itemnum
-
-	if (cart_Init(init->carttype, init->cartpath) != 0) {
+	u32 cart_type = core_DetectCartridge(cdip->itemnum);
+	if (cart_Init(cart_type, init->cartpath) != 0) {
 		YabSetError(YAB_ERR_CANNOTINIT, "Cartridge");
 		return -1;
 	}
@@ -461,7 +463,6 @@ void YabauseDeInit(void) {
 	//if (SaveBackupRam(bup_path))
     //     YabSetError(YAB_ERR_FILEWRITE, (void *)bup_path);
 
-   cart_Deinit();
    Cs2DeInit();
    ScuDeInit();
    ScspDeInit();
@@ -1109,64 +1110,62 @@ int YabauseQuickLoadGame(void)
 
 //////////////////////////////////////////////////////////////////////////////
 //Per game settings for cartridges
-#if 1
-char* gameid_1MB[] = {
-	"T-1521G/x20" //Astra Superstars
-	"T-9904G/x20" //Cotton 2
-	"T-3111G/x20" //Metal Slug
-	"T-3114G/x20"
-	"T-22206G"    //Noël 3
-	"T-22205G"
-	"T-1217G/x20" //Cyberbots: FullMetal Madness
-	"T-1216G/x20"
-	"GS-9107/x20" //Fighter's History Dynamite
-	"GS-9153/x20"
-	"T-20109G"    //Friends: Seishun no Kagayaki
-	"T-14411G"    //Groove On Fight: Gouketsuji Ichizoku 3
-	"T-14413G"
-	"T-1215G/x20" //Marvel Super Heroes
-	"T-1214H/x20"
-	"T-7032H-"
-	"T-7032H-"
-	"T-7032H-"
-	"T-20114G"    //Pia Carrot e Youkoso!! 2
-	"T-3105G/x20" //Real Bout Garou Densetsu Best Collection
-	"T-3124G/x20"
-	"T-3117G/x20" //Real Bout Garou Densetsu Special
-	"T-3119G/x20"
-	"T-3123G/x20" //Samurai Spirits Best Collection
-	"T-3106G/x20" //Samurai Spirits Zankurou Musouken
-	"T-3104G/x20"
-	"T-16509G"    //Super Real Maajan P7
-	"T-16510G"
-	"T-3108G/x20" //The King of Fighters '96
-	"T-3109G/x20"
-	"T-3110G/x20" //The King of Fighters '96 + '95 (Gentei KOF Double Pack)
-	"T-3120G/x20" //The King of Fighters '97
-	"T-3121G/x20"
-	"T-3125G/x20" //The King of Fighters Best Collection
-	"T-1516G/x20" //Waku Waku 7
-	"T-1515G/x20"
+u64 gameid_1MB[] = {
+	0x542D393930344700ull, //Cotton 2
+	0x542D333131314700ull, //Metal Slug
+	0x542D333131344700ull,
+	0x542D323232303600ull, //Noël 3
+	0x542D323232303500ull,
+	0x542D313231374700ull, //Cyberbots: FullMetal Madness
+	0x542D313231364700ull,
+	0x47532D3931303700ull, //Fighter's History Dynamite
+	0x47532D3931353300ull,
+	0x542D323031303900ull, //Friends: Seishun no Kagayaki
+	0x542D313434313100ull, //Groove On Fight: Gouketsuji Ichizoku 3
+	0x542D313434313300ull,
+	0x542D313231354700ull, //Marvel Super Heroes
+	0x542D313231344800ull,
+	0x542D373033324800ull,
+	0x542D323031313400ull, //Pia Carrot e Youkoso!! 2
+	0x542D333130354700ull, //Real Bout Garou Densetsu Best Collection
+	0x542D333132344700ull,
+	0x542D333131374700ull, //Real Bout Garou Densetsu Special
+	0x542D333131394700ull,
+	0x542D333132334700ull, //Samurai Spirits Best Collection
+	0x542D333130364700ull, //Samurai Spirits Zankurou Musouken
+	0x542D333130344700ull,
+	0x542D313635303900ull, //Super Real Maajan P7
+	0x542D313635313000ull,
+	0x542D333130384700ull, //The King of Fighters '96
+	0x542D333130394700ull,
+	0x542D333131304700ull, //The King of Fighters '96 + '95 (Gentei KOF Double Pack)
+	0x542D333132304700ull, //The King of Fighters '97
+	0x542D333132314700ull,
+	0x542D333132354700ull, //The King of Fighters Best Collection
+	0x542D313531364700ull, //Waku Waku 7
+	0x542D313531354700ull
 };
 
-char* gameid_4MB[] = {
-	"T-1230G/x20" //Pocket Fighter†
-	"T-1247G/x20" //Street Fighter Zero 3
-	"T-1246G/x20"
-	"T-1228G/x20" //Vampire Savior: The Lord of Vampire
-	"T-1229G/x20"
-	"T-1227G/x20" //X-Men vs. Street Fighter
-	"T-1226G/x20"
-	"T-1239G/x20" //Marvel Super Heroes vs. Street Fighter
-	"T-1238G/x20"
-	"T-1249G/x20" //Final Fight Revenge
-	"T-1248G/x20"
-	"T-1224G/x20" //Dungeons & Dragons Collection
-	"T-1245G/x20"
+u64 gameid_4MB[] = {
+	0x542D313532314700ull, //Astra Superstars
+	0x542D313233304700ull, //Pocket Fighter†
+	0x542D313234374700ull, //Street Fighter Zero 3
+	0x542D313234364700ull,
+	0x542D313232384700ull, //Vampire Savior: The Lord of Vampire
+	0x542D313232394700ull,
+	0x542D313232374700ull, //X-Men vs. Street Fighter
+	0x542D313232364700ull,
+	0x542D313233394700ull, //Marvel Super Heroes vs. Street Fighter
+	0x542D313233384700ull,
+	0x542D313234394700ull, //Final Fight Revenge
+	0x542D313234384700ull,
+	0x542D313232344700ull, //Dungeons & Dragons Collection
+	0x542D313234354700ull,
 };
 
 
 static u32 __core_CheckID(u64 id, u64 *id_list, u32 entries) {
+	id &= ~0xffull;
 	for (u32 i = 0; i < entries; ++i) {
 		if (*id_list == id) {
 			return 1;
@@ -1176,11 +1175,13 @@ static u32 __core_CheckID(u64 id, u64 *id_list, u32 entries) {
 	return 0;
 }
 
-static void core_DetectCartridge(u8 *game_id) {
+static u32 core_DetectCartridge(char *game_id) {
 	u64 id = *((u64*) game_id);
-	__core_CheckID(id, (u64*)gameid_1MB, sizeof(gameid_1MB) / sizeof(*gameid_1MB));
-	__core_CheckID(id, (u64*)gameid_4MB, sizeof(gameid_4MB) / sizeof(*gameid_4MB));
-	//__core_CheckID(id, gameid_1MB, sizeof(gameid_1MB) / sizeof(*gameid_1MB));
-
+	if (__core_CheckID(id, gameid_1MB, sizeof(gameid_1MB) / sizeof(*gameid_1MB))) {
+		return CART_TYPE_RAM1MB;
+	}
+	if (__core_CheckID(id, gameid_4MB, sizeof(gameid_4MB) / sizeof(*gameid_4MB))) {
+		return CART_TYPE_RAM4MB;
+	}
+	return CART_TYPE_NONE;
 }
-	#endif

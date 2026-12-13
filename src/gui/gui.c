@@ -961,7 +961,7 @@ u32 gui_Exec(void)
 			} else if (buttons & GUI_PAD_STR) {	//Go into options menu
 				in_options ^= 1;
 			} else if (buttons & GUI_PAD_B) {	//Uses the B button as B button
-				mem_Deinit();
+				mem_Free();
 				return 0;
 			}
 
