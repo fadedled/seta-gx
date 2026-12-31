@@ -19,8 +19,11 @@
 */
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <time.h>
 #include "smpc.h"
+#include "config.h"
+#include "rtc.h"
 #include <assert.h>
 #include "cs2.h"
 #include "debug.h"
@@ -50,6 +53,64 @@ u8 smpc_regs[0x80];
 
 //////////////////////////////////////////////////////////////////////////////
 
+// What the console's battery keeps: the clock and SMEM (the language and such
+// the BIOS asks for). They live next to the saves, in smpc.bin.
+
+static void SmpcStatePath(char *path, size_t size)
+{
+	snprintf(path, size, "%s/smpc.bin", conf.dir[CONF_SAVES]);
+}
+
+static void SmpcStateLoad(void)
+{
+	char path[96];
+	u8 buf[RTC_STATE_SIZE + 1];
+	RtcState st;
+	FILE *fp;
+	size_t len;
+
+	SmpcStatePath(path, sizeof(path));
+	if ((fp = fopen(path, "rb")) == NULL)
+		return;
+	len = fread(buf, 1, sizeof(buf), fp);
+	fclose(fp);
+	if (rtc_StateLoad(&st, buf, len) != 0)
+		return;
+
+	memcpy(SmpcInternalVars->SMEM, st.smem, 4);
+	SmpcInternalVars->has_smem = st.has_smem;
+	SmpcInternalVars->has_offset = st.has_offset;
+	SmpcInternalVars->rtc_offset = st.offset;
+}
+
+static void SmpcStateSave(void)
+{
+	char path[96];
+	u8 buf[RTC_STATE_SIZE];
+	RtcState st;
+	FILE *fp;
+
+	memcpy(st.smem, SmpcInternalVars->SMEM, 4);
+	st.has_smem = SmpcInternalVars->has_smem;
+	st.has_offset = SmpcInternalVars->has_offset;
+	st.offset = SmpcInternalVars->rtc_offset;
+	rtc_StateSave(&st, buf);
+
+	SmpcStatePath(path, sizeof(path));
+	if ((fp = fopen(path, "wb")) == NULL)
+		return;
+	fwrite(buf, 1, sizeof(buf), fp);
+	fclose(fp);
+}
+
+// The Wii's clock, or the one of the emulation when clock sync is on
+static s64 SmpcHostTime(void)
+{
+	if (SmpcInternalVars->clocksync)
+		return SmpcInternalVars->basetime + ((u64)framecounter * 1001 / 60000);
+	return time(NULL);
+}
+
 int SmpcInit(u8 regionid, int clocksync, u32 basetime)
 {
    if ((SmpcInternalVars = (SmpcInternal *) calloc(1, sizeof(SmpcInternal))) == NULL)
@@ -59,6 +120,7 @@ int SmpcInit(u8 regionid, int clocksync, u32 basetime)
    SmpcInternalVars->regionid = regionid;
    SmpcInternalVars->clocksync = clocksync;
    SmpcInternalVars->basetime = basetime ? basetime : time(NULL);
+   SmpcStateLoad();
 
    return 0;
 }
@@ -107,7 +169,6 @@ void SmpcRecheckRegion(void) {
 
 void SmpcReset(void) {
 	memset(smpc_regs, 0, 0x80);
-	memset((void *)SmpcInternalVars->SMEM, 0, 4);
 
 	SmpcRecheckRegion();
 
@@ -162,37 +223,15 @@ int noon= 43200;
 static void SmpcINTBACKStatus(void) {
 	// return time, cartidge, zone, etc. data
 	int i;
-	struct tm times;
-	u8 year[4];
-	time_t tmp;
+	u8 time_bcd[7];
 
 	SMPC_REG_OREG(0) = 0x80 | (SmpcInternalVars->resd << 6);   // goto normal startup
 	//SMPC_REG_OREG[0] = 0x0 | (SmpcInternalVars->resd << 6);  // goto setclock/setlanguage screen
 
 	// write time data in OREG1-7
-	if (SmpcInternalVars->clocksync) {
-		//XXX: update to new frame_count
-		//tmp = SmpcInternalVars->basetime + ((u64)yabsys.frame_count * 1001 / 60000);
-		tmp = SmpcInternalVars->basetime + ((u64)framecounter * 1001 / 60000);
-	} else {
-		tmp = time(NULL);
-	}
-	//WII clock
-	localtime_r(&tmp, &times);
-	times.tm_year += 1900;
-	//Get year digits
-	year[0] = times.tm_year / 1000;
-	year[1] = (times.tm_year / 100) % 10;
-	year[2] = (times.tm_year / 10) % 10;
-	year[3] = times.tm_year % 10;
-	SMPC_REG_OREG(1) = (year[0] << 4) | year[1];
-	SMPC_REG_OREG(2) = (year[2] << 4) | year[3];
-	SMPC_REG_OREG(3) = (times.tm_wday << 4) | (times.tm_mon + 1);
-	SMPC_REG_OREG(4) = ((times.tm_mday / 10) << 4) | (times.tm_mday % 10);
-	SMPC_REG_OREG(5) = ((times.tm_hour / 10) << 4) | (times.tm_hour % 10);
-	SMPC_REG_OREG(6) = ((times.tm_min / 10) << 4) | (times.tm_min % 10);
-	SMPC_REG_OREG(7) = ((times.tm_sec / 10) << 4) | (times.tm_sec % 10);
-
+	rtc_ToBcd(SmpcHostTime() + SmpcInternalVars->rtc_offset, time_bcd);
+	for (i = 0; i < 7; i++)
+		SMPC_REG_OREG(1+i) = time_bcd[i];
 
 	// write cartidge data in OREG8
 	SMPC_REG_OREG(8) = 0; // FIXME : random value
@@ -418,11 +457,27 @@ void SmpcExec(s32 t) {
             case 0x10: //INTBACK
                SmpcINTBACK();
                break;
+            case 0x16: { //SETTIME
+					u8 time_bcd[7];
+					s64 time_set;
+
+					for (int i = 0; i < 7; i++)
+						time_bcd[i] = SMPC_REG_IREG(i);
+					// A date that does not exist leaves the clock as it was
+					if (rtc_FromBcd(time_bcd, &time_set) == 0) {
+						SmpcInternalVars->rtc_offset = time_set - SmpcHostTime();
+						SmpcInternalVars->has_offset = 1;
+						SmpcStateSave();
+					}
+					SMPC_REG_OREG(31) = 0x16;
+				} break;
             case 0x17: //SETSMEM
                	SmpcInternalVars->SMEM[0] = SMPC_REG_IREG(0);
 				SmpcInternalVars->SMEM[1] = SMPC_REG_IREG(1);
 				SmpcInternalVars->SMEM[2] = SMPC_REG_IREG(2);
 				SmpcInternalVars->SMEM[3] = SMPC_REG_IREG(3);
+				SmpcInternalVars->has_smem = 1;
+				SmpcStateSave();
 				SMPC_REG_OREG(31) = 0x17;
                break;
             case 0x18: //NMIREQ
@@ -518,6 +573,7 @@ static void SmpcSetTiming(void) {
          }
          SMPC_REG_OREG(31) = 0x10;
          return;
+      case 0x16:
       case 0x17:
          SmpcInternalVars->timing = 1;
          return;
