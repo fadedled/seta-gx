@@ -251,6 +251,10 @@ typedef struct PerPad_t {
 	s8  y;
 	s8  sx;
 	s8  sy;
+	s8  ax;		/* the left stick for the 3D pad and the wheel, scaled to -128..127 */
+	s8  ay;
+	u8  lt;		/* the triggers, 0..255, or 0 and 255 for a button */
+	u8  rt;
 } PerPad;
 
 #define PERMAP_NOTMAPPED		0x01
@@ -398,6 +402,7 @@ extern PerPad perpad[PER_PADMAX];
 //TODO: Make generic wrapper for controller
 
 void per_Init(void);
+void per_InitDevices(void);	/* what the config puts in the ports, once it is loaded */
 u32 per_updatePads(void);
 void per_closePad(u32 indx);
 

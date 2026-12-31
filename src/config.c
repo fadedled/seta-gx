@@ -14,9 +14,11 @@
  *******************************************************************************/
 
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include "config.h"
 #include "peripheral.h"
+#include "perdev.h"
 
 
 #define CONF_MAX_DEVICES			2
@@ -65,6 +67,14 @@ const char* config_Load(void)
 					case 'g': sscanf(tmpstr, "games = %s\n", conf.dir[CONF_GAMES]); loaded_path |= (1 << CONF_GAMES); break;
 					case 's': sscanf(tmpstr, "saves = %s\n", conf.dir[CONF_SAVES]); loaded_path |= (1 << CONF_SAVES); break;
 					case 'o': sscanf(tmpstr, "options = %x\n", &conf.options); break;
+					case 'p': {	// port1 = mouse
+						char name[16];
+						int port = tmpstr[4] - '1', dev;
+						if (strncmp(tmpstr, "port", 4) == 0 && (port == 0 || port == 1) &&
+								sscanf(tmpstr + 5, " = %15s", name) == 1 && (dev = perdev_FromName(name)) >= 0) {
+							conf.port_device[port] = dev;
+						}
+					} break;
 					default: break;
 				}
 			}
