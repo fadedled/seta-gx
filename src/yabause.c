@@ -276,6 +276,7 @@ u32 core_Exec(void)
 	yinit.basetime = 0;
 	yinit.usethreads = 0; // off (for now?)
 
+	per_InitDevices();
 	VIDEO_SetBlack(1);
 	SVI_SetResolution(0x00D2);
 	VIDEO_WaitVSync();

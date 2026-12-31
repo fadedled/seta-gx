@@ -19,6 +19,9 @@
 #include <wiiuse/wpad.h>
 #include <ogc/n64.h>
 #include "config.h"
+#include "perdev.h"
+#include <ogc/usb.h>
+#include <ogc/usbmouse.h>
 
 //For wii u version
 #ifdef WII_U_VERSION
@@ -44,6 +47,53 @@ void per_Init(void)
 	per_data.ids[0] = PER_ID_DIGITAL;
 }
 
+
+/* The USB mouse: what it moved since the last frame, and its buttons */
+static u32 mouse_started;
+static int mouse_dx, mouse_dy;
+static u32 mouse_buttons;
+
+void per_InitDevices(void)
+{
+	if (mouse_started || (conf.port_device[0] != PERDEV_MOUSE && conf.port_device[1] != PERDEV_MOUSE))
+		return;
+	USB_Initialize();
+	MOUSE_Init();
+	mouse_started = 1;
+}
+
+static void per_PollMouse(void)
+{
+	mouse_event ev;
+
+	if (!mouse_started)
+		return;
+	for (int i = 0; i < 64 && MOUSE_GetEvent(&ev) > 0; ++i) {
+		mouse_dx += ev.rx;
+		mouse_dy += ev.ry;
+		mouse_buttons = ev.button;
+	}
+}
+
+/* The mouse's block for INTBACK: the port status, its ID and three bytes. A
+ * mouse that is not plugged in is a port with nothing in it. */
+static u32 per_AddMouse(u8 *dst, u32 any_pad_buttons)
+{
+	if (!mouse_started || !MOUSE_IsConnected()) {
+		mouse_dx = mouse_dy = 0;
+		dst[0] = PER_STAT_NONE;
+		return 1;
+	}
+	/* left, right and middle are the first three bits. Start is a side button or the pad's */
+	u32 buttons = (mouse_buttons & 0x7) | ((mouse_buttons & 0x18) ? 0x8 : 0) |
+			((any_pad_buttons & PAD_DI_STR) ? 0x8 : 0);
+
+	dst[0] = PER_STAT_DIRECT;
+	dst[1] = PERDEV_ID_MOUSE;
+	perdev_EncodeMouse(mouse_dx, mouse_dy, buttons, dst + 2);
+	mouse_dx = mouse_dy = 0;
+	return 2 + PERDEV_MOUSE_BYTES;
+}
 
 static void per_N64ToSat(u32 indx, u32 *exit_code)
 {
@@ -354,17 +404,23 @@ u32 per_updatePads()
 	//TODO: make multitap optional (or use game id table)
 	switch (CONF_GET_OPT(CONF_OPT_USE_MULTITAP)) {
 		case 0: {//No multitap
-			per_data.data[size++] = per_status & 0x1 ? PER_STAT_DIRECT : PER_STAT_NONE;
-			if (per_status & 0x1) {
-				per_data.data[size++] = PER_ID_DIGITAL;
-				per_data.data[size++] = ~(perpad[0].btn & 0xFF);
-				per_data.data[size++] = ~((perpad[0].btn >> 0x8) & 0xFF);
-			}
-			per_data.data[size++] = per_status & 0x2 ? PER_STAT_DIRECT : PER_STAT_NONE;
-			if (per_status & 0x2) {
-				per_data.data[size++] = PER_ID_DIGITAL;
-				per_data.data[size++] = ~(perpad[1].btn & 0xFF);
-				per_data.data[size++] = ~((perpad[1].btn >> 0x8) & 0xFF);
+			// The controllers go to the ports that have a pad in them, in order
+			u32 any_btns = perpad[0].btn | perpad[1].btn | perpad[2].btn | perpad[3].btn;
+			u32 pad = 0;
+
+			per_PollMouse();
+			for (u32 port = 0; port < 2; ++port) {
+				if (conf.port_device[port] == PERDEV_MOUSE) {
+					size += per_AddMouse(per_data.data + size, any_btns);
+					continue;
+				}
+				per_data.data[size++] = per_status & (1 << pad) ? PER_STAT_DIRECT : PER_STAT_NONE;
+				if (per_status & (1 << pad)) {
+					per_data.data[size++] = PER_ID_DIGITAL;
+					per_data.data[size++] = ~(perpad[pad].btn & 0xFF);
+					per_data.data[size++] = ~((perpad[pad].btn >> 0x8) & 0xFF);
+				}
+				pad++;
 			}
 		} break;
 		case 1: { //One multitap connected on port 1

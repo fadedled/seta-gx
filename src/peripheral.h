@@ -398,6 +398,7 @@ extern PerPad perpad[PER_PADMAX];
 //TODO: Make generic wrapper for controller
 
 void per_Init(void);
+void per_InitDevices(void);	/* what the config puts in the ports, once it is loaded */
 u32 per_updatePads(void);
 void per_closePad(u32 indx);
 
