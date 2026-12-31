@@ -12,7 +12,7 @@ This software is licensed under the GNU General Public License v2, available at:
 - SD and/or USB storage.
 - FPS counter option.
 - Native Video option: Makes the Wii follow the same native video configuration set by the Saturn (240p/480i for NTSC and 256p/512i for PAL).
-
+- Automatic 1/4MiB RAM cartridge detection.
 
 ## Installation and configuration
 
