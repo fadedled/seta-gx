@@ -22,6 +22,12 @@
 #include "perdev.h"
 #include <ogc/usb.h>
 #include <ogc/usbmouse.h>
+#include <ogc/lwp.h>
+#include <ogc/mutex.h>
+#include <ogc/lwp_watchdog.h>
+#include <wiikeyboard/usbkeyboard.h>
+#include <unistd.h>
+#include <string.h>
 
 //For wii u version
 #ifdef WII_U_VERSION
@@ -53,13 +59,115 @@ static u32 mouse_started;
 static int mouse_dx, mouse_dy;
 static u32 mouse_buttons;
 
+/* The USB keyboard. Scanning blocks until the keyboard sends something, so it
+ * has a thread of its own, and the frame loop reads the keys it left. */
+static PerKeyboard kbd;
+static uint64_t kbd_keys[4];		/* the keys held, by scan code; under kbd_lock */
+static mutex_t kbd_lock = LWP_MUTEX_NULL;
+static lwp_t kbd_thread_hndl = LWP_THREAD_NULL;
+static volatile u32 kbd_lost;
+static volatile u32 kbd_run;
+static u64 kbd_last_tick;
+
+static void kbd_event(USBKeyboard_event ev)
+{
+	int sc;
+
+	// The cable was pulled, which comes from a callback where a mutex cannot
+	// be taken: the thread lets go of the keys
+	if (ev.type == USBKEYBOARD_DISCONNECTED) {
+		kbd_lost = 1;
+		return;
+	}
+	sc = perdev_HidToScan(ev.keyCode);
+	if (sc < 0) {
+		return;
+	}
+	LWP_MutexLock(kbd_lock);
+	if (ev.type == USBKEYBOARD_PRESSED) {
+		kbd_keys[sc >> 6] |= (uint64_t)1 << (sc & 63);
+	} else {
+		kbd_keys[sc >> 6] &= ~((uint64_t)1 << (sc & 63));
+	}
+	LWP_MutexUnlock(kbd_lock);
+}
+
+static void *kbd_thread(void *arg)
+{
+	(void) arg;
+
+	while (kbd_run) {
+		if (kbd_lost) {
+			kbd_lost = 0;
+			LWP_MutexLock(kbd_lock);
+			memset(kbd_keys, 0, sizeof(kbd_keys));
+			LWP_MutexUnlock(kbd_lock);
+		}
+		if (!USBKeyboard_IsConnected()) {
+			// Looking for one walks the USB devices through IOS: only a few times a second
+			if (USBKeyboard_Open(kbd_event) <= 0) {
+				for (int t = 0; t < 25 && kbd_run; ++t) {
+					usleep(10000);
+				}
+				continue;
+			}
+		}
+		if (USBKeyboard_Scan() < 0) {
+			usleep(10000);
+		} else {
+			usleep(400);
+		}
+	}
+	return NULL;
+}
+
+static void per_StartKeyboard(void)
+{
+	perdev_KeyboardInit(&kbd);
+	if (USBKeyboard_Initialize() < 0 || LWP_MutexInit(&kbd_lock, false) < 0) {
+		return;
+	}
+	kbd_run = 1;
+	kbd_last_tick = gettime();
+	if (LWP_CreateThread(&kbd_thread_hndl, kbd_thread, NULL, NULL, 0x4000, 0x20) < 0) {
+		kbd_run = 0;
+	}
+}
+
 void per_InitDevices(void)
 {
-	if (mouse_started || (conf.port_device[0] != PERDEV_MOUSE && conf.port_device[1] != PERDEV_MOUSE))
-		return;
-	USB_Initialize();
-	MOUSE_Init();
-	mouse_started = 1;
+	if (!mouse_started && (conf.port_device[0] == PERDEV_MOUSE || conf.port_device[1] == PERDEV_MOUSE)) {
+		USB_Initialize();
+		MOUSE_Init();
+		mouse_started = 1;
+	}
+	if (!kbd_run && (conf.port_device[0] == PERDEV_KEYBOARD || conf.port_device[1] == PERDEV_KEYBOARD)) {
+		per_StartKeyboard();
+	}
+}
+
+/* The keyboard's block for INTBACK, once a frame: the keys that were pressed or
+ * let go since the last one go to the Saturn, one at a time. */
+static u32 per_AddKeyboard(u8 *dst)
+{
+	uint64_t keys[4];
+	u64 now = gettime();
+	int us = (int) ticks_to_microsecs(now - kbd_last_tick);
+
+	kbd_last_tick = now;
+	if (!kbd_run || !USBKeyboard_IsConnected()) {
+		dst[0] = PER_STAT_NONE;
+		return 1;
+	}
+	LWP_MutexLock(kbd_lock);
+	memcpy(keys, kbd_keys, sizeof(keys));
+	LWP_MutexUnlock(kbd_lock);
+	perdev_KeyboardUpdate(&kbd, keys, us);
+
+	dst[0] = PER_STAT_DIRECT;
+	dst[1] = PERDEV_ID_KEYBOARD;
+	perdev_EncodeKeyboard(&kbd, dst + 2);
+	return 2 + PERDEV_KEYBOARD_BYTES;
 }
 
 static void per_PollMouse(void)
@@ -412,6 +520,10 @@ u32 per_updatePads()
 			for (u32 port = 0; port < 2; ++port) {
 				if (conf.port_device[port] == PERDEV_MOUSE) {
 					size += per_AddMouse(per_data.data + size, any_btns);
+					continue;
+				}
+				if (conf.port_device[port] == PERDEV_KEYBOARD) {
+					size += per_AddKeyboard(per_data.data + size);
 					continue;
 				}
 				per_data.data[size++] = per_status & (1 << pad) ? PER_STAT_DIRECT : PER_STAT_NONE;
