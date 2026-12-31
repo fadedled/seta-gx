@@ -27,6 +27,10 @@ Download and extract the latest release. Copy the `apps/SetaGX` folder into the 
 
 An optional config file can be setup, found in `apps/SetaGX` and named `setagx.cfg`. In it you can specify custom directory paths for all items in the table above, if an item is not specified in the config file then the default is used. Please see the example config file added in the compressed release files.
 
+### Playing from a disc
+
+A USB CD/DVD drive with a Saturn disc in it adds an entry called ` USB disc drive` at the top of the games list. Selecting it plays the disc as it is, with no dump needed: the drive's table of contents and its sectors, data tracks and audio, are given to the emulated CD block as they are read. Insert the disc before starting the emulator, or before selecting the entry, as the drive is looked for when the list is made. It needs a drive that takes the standard MMC READ CD command over USB mass storage, as most do, and some drives refuse to read an original Saturn disc's first sectors.
+
 ## Controller Mapping
 
 Remapping is planned, but the following is the standard mapping:

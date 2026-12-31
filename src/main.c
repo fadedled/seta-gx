@@ -46,6 +46,7 @@
 CDInterface *CDCoreList[] = {
 &DummyCD,
 &ISOCD,
+&USBCD,
 NULL
 };
 

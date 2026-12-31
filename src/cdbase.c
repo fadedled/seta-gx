@@ -52,8 +52,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 #include <ctype.h>
 #include <wchar.h>
 #include <ogc/lwp_watchdog.h>
+#include <unistd.h>
 #include "gui/osd.h"
 #include "cdbase.h"
+#include "usbcd.h"
+#include "usbdisc.h"
 #include "error.h"
 #include "debug.h"
 #include "profile.h"
@@ -1093,7 +1096,9 @@ static void ISOCDReadAheadFAD(UNUSED u32 FAD)
 #define CD_MAX_SECTOR_DATA      (2352)
 #define CD_MAX_SUBCODE_DATA     (96)
 #define CD_FRAME_SIZE           (CD_MAX_SECTOR_DATA + CD_MAX_SUBCODE_DATA)
+#ifndef CD_MAX_TRACKS
 #define CD_MAX_TRACKS           (99)    /* AFAIK the theoretical limit */
+#endif
 #define CD_TRACK_PADDING 4
 
 typedef struct ChdInfo_ {
@@ -1397,3 +1402,147 @@ static int ISOCDReadSectorFADFromCHD(u32 FAD, void *buffer) {
   return 1;
 }
 
+
+
+//////////////////////////////////////////////////////////////////////////////
+// A disc in a USB optical drive, read as it is, sector by sector
+
+static int USBCDInit(const char *);
+static void USBCDDeInit(void);
+static int USBCDGetStatus(void);
+static s32 USBCDReadTOC(u32 *);
+static int USBCDReadSectorFAD(u32, void *);
+static void USBCDReadAheadFAD(u32);
+static void USBCDSetStatus(int status);
+
+CDInterface USBCD = {
+CDCORE_USB,
+"USB Disc Drive",
+USBCDInit,
+USBCDDeInit,
+USBCDGetStatus,
+USBCDReadTOC,
+USBCDReadSectorFAD,
+USBCDReadAheadFAD,
+USBCDSetStatus,
+};
+
+#define USBCD_READAHEAD		USBCD_MAX_READ_SECTORS
+
+static u32 usbcd_toc[USBDISC_TOC_ENTRIES];
+static int usbcd_status = CDCORE_NODISC;
+static u8 usbcd_cache[USBCD_READAHEAD * CD_FRAME_BYTES] ATTRIBUTE_ALIGN(32);
+static s32 usbcd_cache_lba = -1;	// the first sector in the cache
+static u32 usbcd_cache_count;
+static u32 usbcd_leadout;		// the first sector after the disc
+
+int USBCDDrivePresent(void)
+{
+   if (usbcd_is_open()) {
+      return 1;
+   }
+   usbcd_init();
+   return usbcd_probe() == 1;
+}
+
+// A disc takes a few seconds to spin up and be readable
+static int USBCDWaitReady(void)
+{
+   for (int i = 0; i < 40; i++) {
+      if (usbcd_test_unit_ready() == USBCD_OK) {
+         return 1;
+      }
+      usleep(250000);
+   }
+   return 0;
+}
+
+static int USBCDInit(UNUSED const char *path)
+{
+   cd_toc_t toc;
+   UsbDiscTrack tracks[CD_MAX_TRACKS];
+
+   memset(usbcd_toc, 0xFF, sizeof(usbcd_toc));
+   usbcd_status = CDCORE_NODISC;
+   usbcd_cache_lba = -1;
+   usbcd_cache_count = 0;
+   usbcd_leadout = 0;
+
+   if (!USBCDDrivePresent()) {
+      return -1;
+   }
+   // With no disc in it, it is a drive with an empty tray
+   if (!USBCDWaitReady() || usbcd_read_toc(&toc) != USBCD_OK || toc.count == 0) {
+      return 0;
+   }
+   for (int i = 0; i < toc.count; i++) {
+      tracks[i].number = toc.tracks[i].number;
+      tracks[i].control = toc.tracks[i].control;
+      tracks[i].lba = toc.tracks[i].lba;
+   }
+   if (usbdisc_BuildToc(tracks, toc.count, toc.leadout, usbcd_toc) != 0) {
+      return 0;
+   }
+   usbcd_leadout = toc.leadout;
+   usbcd_status = CDCORE_NORMAL;
+   return 0;
+}
+
+static void USBCDDeInit(void)
+{
+   usbcd_close();
+   usbcd_cache_lba = -1;
+}
+
+static int USBCDGetStatus(void)
+{
+   return usbcd_status;
+}
+
+static void USBCDSetStatus(int status)
+{
+   usbcd_status = status;
+}
+
+static s32 USBCDReadTOC(u32 *TOC)
+{
+   memcpy(TOC, usbcd_toc, 0xCC * 2);
+   return 0xCC * 2;
+}
+
+// The Saturn reads in order, so the drive is asked for a run of sectors at a time
+static int USBCDReadSectorFAD(u32 FAD, void *buffer)
+{
+   s32 lba = (s32)FAD - USBDISC_PREGAP;
+
+   memset(buffer, 0, 2448);
+   if (lba < 0) {
+      return 1;   // the 2 seconds before the first sector are silence
+   }
+   if (usbcd_status != CDCORE_NORMAL || (u32)lba >= usbcd_leadout) {
+      return 0;
+   }
+   if (usbcd_cache_lba < 0 || lba < usbcd_cache_lba || (u32)lba >= (u32)usbcd_cache_lba + usbcd_cache_count) {
+      u32 count = usbcd_leadout - lba;
+
+      if (count > USBCD_READAHEAD) {
+         count = USBCD_READAHEAD;
+      }
+      usbcd_cache_lba = -1;
+      if (usbcd_read_raw(lba, count, usbcd_cache) != USBCD_OK) {
+         // A run with a bad sector in it: try the one that is wanted alone
+         count = 1;
+         if (usbcd_read_raw(lba, 1, usbcd_cache) != USBCD_OK) {
+            return 0;
+         }
+      }
+      usbcd_cache_lba = lba;
+      usbcd_cache_count = count;
+   }
+   memcpy(buffer, usbcd_cache + (lba - usbcd_cache_lba) * CD_FRAME_BYTES, CD_FRAME_BYTES);
+   return 1;
+}
+
+static void USBCDReadAheadFAD(UNUSED u32 FAD)
+{
+}

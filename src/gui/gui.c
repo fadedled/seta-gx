@@ -13,6 +13,7 @@
  * this program; if not, see <http://www.gnu.org/licenses/>.
  *******************************************************************************/
 
+#include "../cdbase.h"
 #include "gui.h"
 #include "osd.h"
 #include "../peripheral.h"
@@ -844,17 +845,25 @@ u32 gui_LoadGameList(void)
 		}
 	}
 
-	filelist.count = games_filecount;
-	u32 shown_entries = (filelist.page + 1) * filelist.disp_count;
-	filelist.page_item_count = filelist.disp_count;
-	filelist.page_item_count -= (shown_entries > filelist.count ? shown_entries - filelist.count : 0);
-	if (!filelist.count) {
+	// A disc in a USB drive is the first entry, when there is a drive
+	u32 usb_disc = USBCDDrivePresent() && games_filecount < 1023;
+	if (!games_filecount && !usb_disc) {
 		closedir(dp);
 		//gui_SetMessage(gui_messages[MESSAGE_NO_GAMES], 0xffff);
 		return 0;
 	}
 
 	qsort(filelist.item, games_filecount, sizeof(*filelist.item), fn_compare);
+	if (usb_disc) {
+		memmove(&filelist.item[1], &filelist.item[0], games_filecount * sizeof(*filelist.item));
+		filelist.item[0].data = (char *) USBCD_GAME_NAME;
+		filelist.item[0].len = sizeof(USBCD_GAME_NAME);
+		games_filecount++;
+	}
+	filelist.count = games_filecount;
+	u32 shown_entries = (filelist.page + 1) * filelist.disp_count;
+	filelist.page_item_count = filelist.disp_count;
+	filelist.page_item_count -= (shown_entries > filelist.count ? shown_entries - filelist.count : 0);
 	closedir(dp);
 	return filelist.count;
 }

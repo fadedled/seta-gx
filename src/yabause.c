@@ -24,6 +24,7 @@
 #include "yabause.h"
 #include "cart.h"
 #include "cs2.h"
+#include "cdbase.h"
 #include "config.h"
 #include "debug.h"
 #include "error.h"
@@ -257,6 +258,13 @@ u32 core_Exec(void)
 	yinit.scspcoretype = 2;
 	yinit.sndcoretype = 0;
 	yinit.cdcoretype = CDCORE_ISO;
+	{
+		// The game list's entry for a disc in a USB drive is not a file
+		const char *base = strrchr(cd_path, '/');
+		if (!strcmp(base ? base + 1 : cd_path, USBCD_GAME_NAME)) {
+			yinit.cdcoretype = CDCORE_USB;
+		}
+	}
 	yinit.m68kcoretype = 1;
 	yinit.carttype = 0;
 	yinit.regionid = REGION_AUTODETECT;
