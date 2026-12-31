@@ -54,6 +54,21 @@ void per_Init(void)
 }
 
 
+/* A stick position scaled to -128..127 */
+static s8 per_Scale(int v, int range)
+{
+	v = v * 127 / range;
+	return v < -128 ? -128 : v > 127 ? 127 : v;
+}
+
+static s8 per_ScaleJoy(int pos, int min, int center, int max)
+{
+	if (pos >= center) {
+		return max > center ? per_Scale(pos - center, max - center) : 0;
+	}
+	return center > min ? per_Scale(pos - center, center - min) : 0;
+}
+
 /* The USB mouse: what it moved since the last frame, and its buttons */
 static u32 mouse_started;
 static int mouse_dx, mouse_dy;
@@ -148,6 +163,34 @@ void per_InitDevices(void)
 
 /* The keyboard's block for INTBACK, once a frame: the keys that were pressed or
  * let go since the last one go to the Saturn, one at a time. */
+/* The 3D pad and the wheel take the next controller in line, like a control pad
+ * does. Without one in that place the port is empty. */
+static PerWheel per_wheel[2];
+
+static u32 per_AddAnalog(u8 *dst, u32 port, u32 pad, u32 present)
+{
+	PerReport rep;
+	const PerPad *p = &perpad[pad];
+
+	if (!present) {
+		dst[0] = PER_STAT_NONE;
+		return 1;
+	}
+	if (conf.port_device[port] == PERDEV_WHEEL) {
+		perdev_EncodeWheel(&rep, &per_wheel[port], p->btn, p->ax);
+	} else {
+		/* a controller with no analog triggers has its L and R buttons for them */
+		int l = p->lt ? p->lt : (p->btn & PAD_DI_L) ? 255 : 0;
+		int r = p->rt ? p->rt : (p->btn & PAD_DI_R) ? 255 : 0;
+
+		perdev_Encode3DPad(&rep, p->btn, p->ax, p->ay, l, r, conf.port_device[port] == PERDEV_3DPAD);
+	}
+	dst[0] = PER_STAT_DIRECT;
+	dst[1] = rep.id;
+	memcpy(dst + 2, rep.data, rep.len);
+	return 2 + rep.len;
+}
+
 static u32 per_AddKeyboard(u8 *dst)
 {
 	uint64_t keys[4];
@@ -203,6 +246,26 @@ static u32 per_AddMouse(u8 *dst, u32 any_pad_buttons)
 	return 2 + PERDEV_MOUSE_BYTES;
 }
 
+/* The controllers that go to a 3D pad or a wheel have their stick read as an
+ * axis, so it must not also press the directions. A bit for each controller. */
+static u32 per_analog_pads;
+
+static void per_FindAnalogPads(void)
+{
+	u32 pad = 0;
+
+	per_analog_pads = 0;
+	for (u32 port = 0; port < 2; ++port) {
+		u32 dev = conf.port_device[port];
+
+		if (dev == PERDEV_MOUSE || dev == PERDEV_KEYBOARD)
+			continue;
+		if (dev == PERDEV_3DPAD || dev == PERDEV_WHEEL)
+			per_analog_pads |= 1 << pad;
+		pad++;
+	}
+}
+
 static void per_N64ToSat(u32 indx, u32 *exit_code)
 {
 	//s8 axis_x = perpad[indx].x;
@@ -237,7 +300,7 @@ static void per_GCToSat(u32 indx, u32 *exit_code)
 	s8 axis_x = perpad[indx].x;
 	s8 axis_y = perpad[indx].y;
 	//TODO: only do this when using the ANALOGUE controller
-	u32 btns = perpad[indx].btn | GC_AXIS_TO_DIGITAL(axis_x, axis_y);
+	u32 btns = perpad[indx].btn | ((per_analog_pads >> indx) & 1 ? 0 : GC_AXIS_TO_DIGITAL(axis_x, axis_y));
 	//Use C-stick as another button
 	btns |=  (u32) ((perpad[indx].sy > 32) | (perpad[indx].sy < -32)) << GC_BIT_Z2;
 	*exit_code |= (btns & (PAD_BUTTON_START | PAD_TRIGGER_Z)) == (PAD_BUTTON_START | PAD_TRIGGER_Z);
@@ -295,7 +358,7 @@ static void per_ClassicToSat(u32 indx, u32 *exit_code)
 	//TODO: only do this when using the ANALOGUE controller
 
 	u32 btns = perpad[indx].btn;
-	btns |= CLASSIC_AXIS_TO_DIGITAL(axis_x, axis_y);
+	btns |= (per_analog_pads >> indx) & 1 ? 0 : CLASSIC_AXIS_TO_DIGITAL(axis_x, axis_y);
 	*exit_code |= (btns & WPAD_CLASSIC_BUTTON_HOME) | (btns & WPAD_BUTTON_HOME);
 
 	//TODO: get the user defined bits for the buttons
@@ -369,6 +432,10 @@ u32 _per_ScanJoybusPads(u32 *exit_code)
 			perpad[i].y        = padstatus[i].stickY;
 			perpad[i].sx       = padstatus[i].substickX;
 			perpad[i].sy       = padstatus[i].substickY;
+			perpad[i].ax       = per_Scale(padstatus[i].stickX, 100);
+			perpad[i].ay       = per_Scale(padstatus[i].stickY, 100);
+			perpad[i].lt       = padstatus[i].triggerL;
+			perpad[i].rt       = padstatus[i].triggerR;
 			perpad[i].prev_btn = perpad[i].btn;
 			perpad[i].btn      = padstatus[i].button;
 			per_GCToSat(i, exit_code);
@@ -383,6 +450,8 @@ u32 _per_ScanJoybusPads(u32 *exit_code)
 				switch(n64status.err) {
 				case N64_ERR_READY:
 					perpad[i].type     = PAD_TYPE_N64PAD;
+					perpad[i].ax       = per_Scale(n64status.stickX, 80);
+					perpad[i].ay       = per_Scale(n64status.stickY, 80);
 					perpad[i].x        = n64status.stickX;
 					perpad[i].y        = n64status.stickY;
 					perpad[i].sx       = 0;
@@ -438,6 +507,13 @@ u32 per_updatePads()
 	per_data.data[1] = PER_STAT_NONE;	//Port 2
 	per_data.port2_offset = 1;
 
+	per_FindAnalogPads();
+	//The analog values are filled in by the controllers that have them
+	for (u32 i = 0; i < PER_PADMAX; ++i) {
+		perpad[i].ax = perpad[i].ay = 0;
+		perpad[i].lt = perpad[i].rt = 0;
+	}
+
 	//Fill with joybus controllers
 	u32 per_status = _per_ScanJoybusPads(&exit_code);
 
@@ -476,6 +552,10 @@ u32 per_updatePads()
 				perpad[per_num].type = PAD_TYPE_CLASSIC;
 				perpad[per_num].x = wpad->exp.classic.ljs.pos.x - wpad->exp.classic.ljs.center.x;
 				perpad[per_num].y = wpad->exp.classic.ljs.pos.y - wpad->exp.classic.ljs.center.y;
+				perpad[per_num].ax = per_ScaleJoy(wpad->exp.classic.ljs.pos.x, wpad->exp.classic.ljs.min.x, wpad->exp.classic.ljs.center.x, wpad->exp.classic.ljs.max.x);
+				perpad[per_num].ay = per_ScaleJoy(wpad->exp.classic.ljs.pos.y, wpad->exp.classic.ljs.min.y, wpad->exp.classic.ljs.center.y, wpad->exp.classic.ljs.max.y);
+				perpad[per_num].lt = (u8)(wpad->exp.classic.l_shoulder * 255.0f);
+				perpad[per_num].rt = (u8)(wpad->exp.classic.r_shoulder * 255.0f);
 				perpad[per_num].prev_btn = perpad[per_num].btn;
 				perpad[per_num].btn = (wpad->btns_h & 0xFFFF) | (wpad->exp.classic.btns << 16);
 				per_ClassicToSat(per_num, &exit_code);
@@ -502,6 +582,10 @@ u32 per_updatePads()
 			perpad[i].y = 0;
 			perpad[i].sx = 0;
 			perpad[i].sy = 0;
+			perpad[i].ax = 0;
+			perpad[i].ay = 0;
+			perpad[i].lt = 0;
+			perpad[i].rt = 0;
 			perpad[i].btn = 0;
 		}
 	}
@@ -524,6 +608,12 @@ u32 per_updatePads()
 				}
 				if (conf.port_device[port] == PERDEV_KEYBOARD) {
 					size += per_AddKeyboard(per_data.data + size);
+					continue;
+				}
+				if (conf.port_device[port] == PERDEV_3DPAD || conf.port_device[port] == PERDEV_3DPAD_DIGITAL ||
+						conf.port_device[port] == PERDEV_WHEEL) {
+					size += per_AddAnalog(per_data.data + size, port, pad, per_status & (1 << pad));
+					pad++;
 					continue;
 				}
 				per_data.data[size++] = per_status & (1 << pad) ? PER_STAT_DIRECT : PER_STAT_NONE;

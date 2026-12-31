@@ -271,6 +271,87 @@ static void test_keyboard(void)
 	CHECK_EQ(got, 32);
 }
 
+static void test_3dpad(void)
+{
+	PerReport r;
+
+	/* analog mode, nothing touched: all the buttons up, the stick and triggers at rest */
+	perdev_Encode3DPad(&r, 0, 0, 0, 0, 0, 1);
+	CHECK(r.id == 0x16 && r.len == 6);
+	CHECK(r.data[0] == 0xFF && r.data[1] == 0xFF && r.data[2] == 0x80 && r.data[3] == 0x80 &&
+	      r.data[4] == 0x00 && r.data[5] == 0x00);
+
+	/* the stick to its ends: left 0, right 255, up 1 (the Saturn's Y grows downwards), down 255 */
+	perdev_Encode3DPad(&r, 0, -128, 127, 0, 0, 1);
+	CHECK(r.data[2] == 0 && r.data[3] == 1);
+	perdev_Encode3DPad(&r, 0, 127, -128, 0, 0, 1);
+	CHECK(r.data[2] == 255 && r.data[3] == 255);
+
+	/* buttons: B is bit 0 of the first byte, L bit 3 and R bit 7 of the second, held low */
+	perdev_Encode3DPad(&r, 0x0001 | 0x0800, 0, 0, 0, 0, 1);
+	CHECK(r.data[0] == 0xFE && r.data[1] == 0xF7);
+	perdev_Encode3DPad(&r, 0x8000 | 0x0080, 0, 0, 0, 0, 1);
+	CHECK(r.data[0] == 0x7F && r.data[1] == 0x7F);
+
+	/* the triggers: their values, and past 0x8E the button too */
+	perdev_Encode3DPad(&r, 0, 0, 0, 0x8D, 0x20, 1);
+	CHECK(r.data[1] == 0xFF && r.data[4] == 0x8D && r.data[5] == 0x20);
+	perdev_Encode3DPad(&r, 0, 0, 0, 0x8E, 0x8E, 1);
+	CHECK(r.data[1] == 0x77 && r.data[4] == 0x8E && r.data[5] == 0x8E);
+	perdev_Encode3DPad(&r, 0, 0, 0, 999, -5, 1);		/* out of range does not wrap */
+	CHECK(r.data[4] == 255 && r.data[5] == 0);
+
+	/* digital mode: a plain control pad, with no analog bytes */
+	perdev_Encode3DPad(&r, 0x0001, 100, 100, 255, 255, 0);
+	CHECK(r.id == 0x02 && r.len == 2 && r.data[0] == 0xFE && r.data[1] == 0xFF);
+}
+
+static void test_wheel(void)
+{
+	PerReport r;
+	PerWheel w = {0, 0};
+
+	perdev_EncodeWheel(&r, &w, 0, 0);
+	CHECK(r.id == 0x13 && r.len == 3);
+	CHECK(r.data[0] == 0xFF && r.data[1] == 0xFF && r.data[2] == 127);
+	perdev_EncodeWheel(&r, &w, 0, -128);
+	CHECK(r.data[2] == 1 && r.data[0] == 0xBF);		/* full left presses Left */
+	perdev_EncodeWheel(&r, &w, 0, 127);
+	CHECK(r.data[2] == 254 && r.data[0] == 0x7F);		/* full right presses Right, and let go of Left */
+
+	/* a button of the wheel comes through, and a pad's own Left and Right do not */
+	memset(&w, 0, sizeof(w));
+	perdev_EncodeWheel(&r, &w, 0x0004 | 0x00C0, 0);
+	CHECK(r.data[0] == 0xFB);
+
+	/* between 0x68 and 0x6E, and 0x90 and 0x96, the steering keeps what it had */
+	memset(&w, 0, sizeof(w));
+	int pressed_left_at = 0, released_left_at = 0;
+	for (int x = 0; x >= -128; x--) {
+		perdev_EncodeWheel(&r, &w, 0, x);
+		if (!(r.data[0] & 0x40)) {
+			pressed_left_at = r.data[2];
+			break;
+		}
+	}
+	CHECK(pressed_left_at <= 0x67 && pressed_left_at >= 0x66);
+	for (int x = -128; x <= 0; x++) {
+		perdev_EncodeWheel(&r, &w, 0, x);
+		if (r.data[0] & 0x40) {
+			released_left_at = r.data[2];
+			break;
+		}
+	}
+	CHECK(released_left_at == 0x6F);
+	int held = 1;
+	for (int x = -128; x <= 0; x++) {
+		perdev_EncodeWheel(&r, &w, 0, x);
+		if (r.data[2] >= 0x68 && r.data[2] <= 0x6E && (r.data[0] & 0x40))
+			held = 0;
+	}
+	CHECK(held);
+}
+
 static void test_names(void)
 {
 	CHECK_EQ(perdev_FromName("pad"), PERDEV_PAD);
@@ -281,6 +362,9 @@ static void test_names(void)
 	CHECK_EQ(perdev_FromName("Keyboard"), PERDEV_KEYBOARD);
 	CHECK(strcmp(perdev_Name(PERDEV_MOUSE), "mouse") == 0);
 	CHECK(strcmp(perdev_Name(PERDEV_KEYBOARD), "keyboard") == 0);
+	CHECK_EQ(perdev_FromName("3dpad"), PERDEV_3DPAD);
+	CHECK_EQ(perdev_FromName("3DPAD-digital"), PERDEV_3DPAD_DIGITAL);
+	CHECK_EQ(perdev_FromName("wheel"), PERDEV_WHEEL);
 	CHECK(strcmp(perdev_Name((PerDevice)99), "?") == 0);
 }
 
@@ -290,6 +374,8 @@ int main(void)
 	test_mouse_known_values();
 	test_hid_table();
 	test_keyboard();
+	test_3dpad();
+	test_wheel();
 	test_names();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

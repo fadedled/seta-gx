@@ -14,10 +14,13 @@ typedef enum {
 	PERDEV_PAD = 0,		/* the digital control pad, what every port had so far */
 	PERDEV_MOUSE,		/* Shuttle Mouse */
 	PERDEV_KEYBOARD,	/* Saturn keyboard, what The Typing of the Dead and Saturn BASIC take */
+	PERDEV_3DPAD,		/* 3D Control Pad with its switch on analog */
+	PERDEV_3DPAD_DIGITAL,	/* the same, with the switch on digital: it reports as a plain pad */
+	PERDEV_WHEEL,		/* Arcade Racer wheel */
 	PERDEV_COUNT
 } PerDevice;
 
-/* "pad", "mouse", "keyboard"; -1 for a name it does not know. Not case sensitive. */
+/* "pad", "mouse", "keyboard", "3dpad", "3dpad-digital", "wheel"; -1 for a name it does not know. Not case sensitive. */
 int perdev_FromName(const char *name);
 const char *perdev_Name(PerDevice dev);
 
@@ -70,5 +73,36 @@ void perdev_KeyboardUpdate(PerKeyboard *kb, const uint64_t keys[4], int elapsed_
 /* The four bytes for one read of the keyboard. One make or break goes out per
  * read, in the order they happened. */
 void perdev_EncodeKeyboard(PerKeyboard *kb, uint8_t out[PERDEV_KEYBOARD_BYTES]);
+
+/* 3D Control Pad and Arcade Racer. btn is the pad's two button bytes as the
+ * control pad reports them (PAD_DI_* in peripheral.h, a 1 for a pressed button),
+ * x and y the stick as -128..127 with up positive, l and r the triggers as
+ * 0..255. What comes out is the ID and the bytes after it, as Mednafen's
+ * ss/input/3dpad.cpp and wheel.cpp report them:
+ *  3D pad, analog mode: ID 0x16, 6 bytes: the buttons (2), X, Y, L, R, each 0..255
+ *                       with 0x80 in the middle and Y growing downwards.
+ *                       A trigger pulled past 0x8E also presses its button.
+ *  3D pad, digital mode: ID 0x02 and the 2 button bytes of any control pad.
+ *  Arcade Racer: ID 0x13, 3 bytes: the buttons (2) and the wheel, 1..254 with
+ *                       about 0x80 in the middle. Turned far enough it presses
+ *                       left or right, with some slack before it lets go. */
+#define PERDEV_ID_3DPAD		0x16
+#define PERDEV_ID_PAD		0x02
+#define PERDEV_ID_WHEEL		0x13
+#define PERDEV_MAX_BYTES	8
+
+typedef struct {
+	uint8_t id;
+	uint8_t len;
+	uint8_t data[PERDEV_MAX_BYTES];
+} PerReport;
+
+/* what a steering wheel remembers from one report to the next */
+typedef struct {
+	int left, right;
+} PerWheel;
+
+void perdev_Encode3DPad(PerReport *rep, unsigned btn, int x, int y, int l, int r, int analog);
+void perdev_EncodeWheel(PerReport *rep, PerWheel *state, unsigned btn, int x);
 
 #endif

@@ -8,6 +8,9 @@ static const char *const names[PERDEV_COUNT] = {
 	[PERDEV_PAD]   = "pad",
 	[PERDEV_MOUSE] = "mouse",
 	[PERDEV_KEYBOARD] = "keyboard",
+	[PERDEV_3DPAD] = "3dpad",
+	[PERDEV_3DPAD_DIGITAL] = "3dpad-digital",
+	[PERDEV_WHEEL] = "wheel",
 };
 
 int perdev_FromName(const char *name)
@@ -195,4 +198,65 @@ void perdev_EncodeKeyboard(PerKeyboard *kb, uint8_t out[PERDEV_KEYBOARD_BYTES])
 	kb->simbutt = simbutt;
 	kb->lock = lock;
 	kb->mkbrk = mkbrk;
+}
+
+/* ---- 3D Control Pad and Arcade Racer ---- */
+
+#define BTN_L	0x0800
+#define BTN_R	0x8000
+#define BTN_LEFT	0x0040
+#define BTN_RIGHT	0x0080
+
+static int clamp255(int v)
+{
+	return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+void perdev_Encode3DPad(PerReport *rep, unsigned btn, int x, int y, int l, int r, int analog)
+{
+	if (!analog) {
+		rep->id = PERDEV_ID_PAD;
+		rep->len = 2;
+		rep->data[0] = ~btn & 0xFF;
+		rep->data[1] = ~(btn >> 8) & 0xFF;
+		return;
+	}
+	l = clamp255(l);
+	r = clamp255(r);
+	if (l >= 0x8E)
+		btn |= BTN_L;
+	if (r >= 0x8E)
+		btn |= BTN_R;
+	rep->id = PERDEV_ID_3DPAD;
+	rep->len = 6;
+	rep->data[0] = ~btn & 0xFF;
+	rep->data[1] = ~(btn >> 8) & 0xFF;
+	rep->data[2] = clamp255(x + 128);
+	rep->data[3] = clamp255(128 - y);
+	rep->data[4] = l;
+	rep->data[5] = r;
+}
+
+void perdev_EncodeWheel(PerReport *rep, PerWheel *state, unsigned btn, int x)
+{
+	int wheel = 1 + clamp255(x + 128) * 253 / 255;
+
+	if (wheel <= 0x67)
+		state->left = 1;
+	else if (wheel >= 0x6F)
+		state->left = 0;
+	if (wheel >= 0x97)
+		state->right = 1;
+	else if (wheel <= 0x8F)
+		state->right = 0;
+	btn &= ~(BTN_LEFT | BTN_RIGHT);
+	if (state->left)
+		btn |= BTN_LEFT;
+	if (state->right)
+		btn |= BTN_RIGHT;
+	rep->id = PERDEV_ID_WHEEL;
+	rep->len = 3;
+	rep->data[0] = ~btn & 0xFF;
+	rep->data[1] = ~(btn >> 8) & 0xFF;
+	rep->data[2] = wheel;
 }
