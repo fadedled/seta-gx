@@ -66,7 +66,7 @@ LDFLAGS	= -g $(MACHDEP) -mrvl -Wl,-Map,$(notdir $@).map -static
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
-LIBS	:= -laesnd -lwiidrc -lwiiuse -lbte -lspng -lchdr -lzstd -llzma -lz -lfat -logc -lm
+LIBS	:= -laesnd -lwiidrc -lwiikeyboard -lwiiuse -lbte -lspng -lchdr -lzstd -llzma -lz -lfat -logc -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

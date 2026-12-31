@@ -60,6 +60,7 @@ typedef struct CoreConfig_t {
 	u32 per_mapping[16];
 	u32 devices;
 	u32 options;
+	u8 port_device[2];	/* what is in each of the console's two ports: a PerDevice */
 } CoreConfig;
 
 extern CoreConfig conf;

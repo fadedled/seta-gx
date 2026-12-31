@@ -11,6 +11,8 @@ This software is licensed under the GNU General Public License v2, available at:
 - GameCube, Wiimote, Classic, Wii U Pro, N64 controller support.
 - SD and/or USB storage.
 - FPS counter option.
+- USB mouse as the Saturn's Shuttle Mouse.
+- USB keyboard as the Saturn keyboard.
 - Native Video option: Makes the Wii follow the same native video configuration set by the Saturn (240p/480i for NTSC and 256p/512i for PAL).
 
 
@@ -26,6 +28,12 @@ Download and extract the latest release. Copy the `apps/SetaGX` folder into the 
 | Covers | `covers/Saturn`      | Must be a PNG and have the same name as the file found in the games folder. The width must be 128px and the height must be 216px or less. |
 
 An optional config file can be setup, found in `apps/SetaGX` and named `setagx.cfg`. In it you can specify custom directory paths for all items in the table above, if an item is not specified in the config file then the default is used. Please see the example config file added in the compressed release files.
+
+### Peripherals
+
+By default both ports have a control pad. `port1 = mouse` (or `port2 = mouse`) in `setagx.cfg` puts a Saturn Shuttle Mouse in that port, driven by a USB mouse: the left, right and middle buttons are the Saturn's, a side button or Start on a pad is Start. The controllers then go to the port that is left. A port with the mouse selected and no mouse plugged in is an empty port.
+
+`port1 = keyboard` (or `port2 = keyboard`) puts the Saturn keyboard in that port, driven by a USB keyboard, for games that take typing such as The Typing of the Dead and Saturn BASIC. The Saturn's keyboard has no Windows keys. Its lock lights are not driven. One key press or release goes to the game each frame, in order, and a held key repeats after 400 ms.
 
 ## Controller Mapping
 
