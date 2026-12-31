@@ -60,6 +60,7 @@ typedef struct CoreConfig_t {
 	u32 per_mapping[16];
 	u32 devices;
 	u32 options;
+	u32 update_off;		/* update = 0 in the config: no looking for a newer release */
 } CoreConfig;
 
 extern CoreConfig conf;

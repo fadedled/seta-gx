@@ -38,6 +38,7 @@
 #include "vdp2.h"
 #include "scsp.h"
 #include "config.h"
+#include "updater.h"
 #include "profile.h"
 #include "yabause.h"
 #include "memory.h"
@@ -112,6 +113,8 @@ try_init:
 		}
 		goto try_init;
 	}
+
+	updater_Start(argc, argv);
 
 	//Autoload the gamefile
 	if (argc > 2 && argv[1] && argv[2]) {

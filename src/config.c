@@ -65,6 +65,10 @@ const char* config_Load(void)
 					case 'g': sscanf(tmpstr, "games = %s\n", conf.dir[CONF_GAMES]); loaded_path |= (1 << CONF_GAMES); break;
 					case 's': sscanf(tmpstr, "saves = %s\n", conf.dir[CONF_SAVES]); loaded_path |= (1 << CONF_SAVES); break;
 					case 'o': sscanf(tmpstr, "options = %x\n", &conf.options); break;
+					case 'u': {
+						u32 on = 1;
+						if (sscanf(tmpstr, "update = %u", &on) == 1) { conf.update_off = !on; }
+					} break;
 					default: break;
 				}
 			}

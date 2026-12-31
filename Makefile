@@ -50,6 +50,13 @@ DDEFINES+= -DHAVE_STRCASECMP
 #DDEFINES+= -DSH2_INT
 #DDEFINES+= -DUSE_SH2_OLD
 
+# make WITH_UPDATER=1 adds the check for a newer release, and installing it, with
+# libwiiupdate (its include/ and lib/ in deps/ or in the portlibs)
+WITH_UPDATER ?= 0
+ifeq ($(WITH_UPDATER),1)
+DDEFINES+= -DSETAGX_UPDATER
+endif
+
 VDEFINES=-DPACKAGE=\"seta-gx\" -DVERSION=\"0.4pre\" -DWIIVERSION=\"ver.\ 1.0\"  -DREENTRANT_SYSCALLS_PROVIDED
 
 MACHDEP = -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float -fsigned-char -ffast-math -funroll-loops -fauto-inc-dec -finline-functions #-fomit-frame-pointer -flto
@@ -67,6 +74,10 @@ LDFLAGS	= -g $(MACHDEP) -mrvl -Wl,-Map,$(notdir $@).map -static
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
 LIBS	:= -laesnd -lwiidrc -lwiiuse -lbte -lspng -lchdr -lzstd -llzma -lz -lfat -logc -lm
+
+ifeq ($(WITH_UPDATER),1)
+LIBS	:= -lwiiupdate $(LIBS)
+endif
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

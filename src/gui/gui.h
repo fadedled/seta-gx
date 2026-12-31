@@ -102,6 +102,7 @@ void  gui_SetMessage(String msg, u32 color);
 char* gui_GetSelectedFile(void);
 void  gui_SetSelectedFile(char* filename);
 u32   gui_MsgBox(String *btn_labels, u32 btns_count, char *msg_format, ...);
+void  gui_ProgressBox(const char *msg, int percent);	/* draws one frame, does not wait */
 
 
 #endif /*__GUI_H__*/

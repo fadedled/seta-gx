@@ -27,6 +27,10 @@ Download and extract the latest release. Copy the `apps/SetaGX` folder into the 
 
 An optional config file can be setup, found in `apps/SetaGX` and named `setagx.cfg`. In it you can specify custom directory paths for all items in the table above, if an item is not specified in the config file then the default is used. Please see the example config file added in the compressed release files.
 
+### Updates
+
+A build made with `make WITH_UPDATER=1` looks on GitHub for a newer release when it starts, and when it finds one the game list asks whether to install it. Yes downloads the release's Homebrew Channel zip and unpacks `boot.dol`, `meta.xml` and `icon.png` over the installed copy; each file is written under a temporary name first, so a failed update leaves the installed one as it was. Settings, BIOS and games are never touched. `update = 0` in `setagx.cfg` turns the check off. It needs [libwiiupdate](https://github.com/quatric/libwiiupdate), built with `make` there and its `include/` and `lib/` copied into `deps/`, and it is off by default, as the release builds do not link it.
+
 ## Controller Mapping
 
 Remapping is planned, but the following is the standard mapping:

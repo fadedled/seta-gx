@@ -13,6 +13,7 @@
  * this program; if not, see <http://www.gnu.org/licenses/>.
  *******************************************************************************/
 
+#include "../updater.h"
 #include "gui.h"
 #include "osd.h"
 #include "../peripheral.h"
@@ -898,6 +899,7 @@ u32 gui_Exec(void)
 	}
 
 	while (1) {
+		updater_Poll();
 		u32 buttons = __gui_GetInput();
 
 		if (!in_options) {
@@ -1096,4 +1098,47 @@ u32 gui_MsgBox(String *btn_labels, u32 btns_count, char *msg_format, ...)
 	}
 		#endif
 	return 0;
+}
+
+// A box with a message and a bar, for something that takes a while. It draws one
+// frame and returns, so the caller keeps drawing it as the work goes on.
+void gui_ProgressBox(const char *msg, int percent)
+{
+	String text;
+
+	text.data = (char *) msg;
+	text.len = strlen(msg);
+	if (percent < 0) {
+		percent = 0;
+	} else if (percent > 100) {
+		percent = 100;
+	}
+
+	_gui_setupUntextured();
+	_gui_setupTextured();
+
+	const u32 box_w = 200;
+	const u32 box_h = 70;
+	const u32 box_x = (320 - box_w) >> 1;
+	const u32 box_y = (240 - box_h) >> 1;
+	const u32 margin = 16;
+	const u32 bar_w = box_w - (margin << 1);
+
+	GX_SetScissor(0, 0, 640, 480);
+	GX_SetCurrentMtx(MTX_IDENTITY_2X);
+	GX_SetNumIndStages(0);
+	GX_SetTevDirect(GX_TEVSTAGE0);
+	GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_1);
+	GX_LoadTexObjPreloaded(&gui_tobj, &gui_treg, GX_TEXMAP7);
+
+	gui_DrawRect(box_x - 4, box_y - 4, box_w + 8, box_h + 8, GUI_COLOR_LIGHT);
+	gui_DrawRect(box_x - 3, box_y - 3, box_w + 6, box_h + 6, GUI_COLOR_DARK);
+	gui_DrawRect(box_x - 2, box_y - 2, box_w + 4, box_h + 4, GUI_COLOR_LIGHT);
+	gui_DrawRect(box_x, box_y, box_w, box_h, GUI_COLOR_MEDIUM);
+	gui_DrawString(box_x + margin, box_y + margin, box_w - (margin << 1), text);
+	gui_DrawRect(box_x + margin, box_y + box_h - 24, bar_w, 8, GUI_COLOR_DARK);
+	gui_DrawRect(box_x + margin, box_y + box_h - 24, (bar_w * percent) / 100, 8, GUI_COLOR_LIGHT);
+
+	SVI_CopyFrame();
+	SVI_SwapBuffers(1);
 }
