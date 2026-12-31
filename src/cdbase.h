@@ -56,6 +56,7 @@ extern "C" {
 #define CDCORE_DUMMY    0
 #define CDCORE_ISO      1
 #define CDCORE_CHD      2
+#define CDCORE_USB      4
 //#define CDCORE_ARCH     2
 //#define CDCORE_WEBAPI   4
 
@@ -79,6 +80,12 @@ typedef struct
 extern CDInterface DummyCD;
 
 extern CDInterface ISOCD;
+extern CDInterface USBCD;
+
+/* The game list entry that stands for a disc in a USB drive, and whether
+ * the drive it needs can be found. */
+#define USBCD_GAME_NAME " USB disc drive"
+int USBCDDrivePresent(void);
 
 extern CDInterface ArchCD;
 
