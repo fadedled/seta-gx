@@ -57,10 +57,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 #include "error.h"
 #include "debug.h"
 #include "profile.h"
+#include "cuesheet.h"
 
 static int LoadCHD(const char *chd_filename, FILE *iso_file);
 static int ISOCDReadSectorFADFromCHD(u32 FAD, void *buffer);
-static int LoadBinCueMultiFile(const char *cuefilename, FILE *iso_file);
 static int LoadBinCue(const char *cuefilename, FILE *iso_file);
 int checkCHD(const char *filename );
 
@@ -254,8 +254,10 @@ static void DummyCDReadAheadFAD(UNUSED u32 FAD)
 typedef struct
 {
    u8 ctl_addr;
-   u32 fad_start;
+   u32 fad_start;		// INDEX 01, what the TOC reports
    u32 fad_end;
+   u32 first_fad;		// first sector of the track, its pregap included
+   u32 read_start;		// first sector that comes from the file, at file_offset
    u32 file_offset;
    u32 sector_size;
    FILE *fp;
@@ -295,6 +297,7 @@ enum IMG_TYPE { IMG_NONE, IMG_ISO, IMG_BINCUE, IMG_CHD, IMG_NRG };
 enum IMG_TYPE imgtype = IMG_ISO;
 static u32 isoTOC[102];
 static disc_info_struct disc;
+track_info_struct *currentTrack = NULL;
 static int iso_cd_status = 0;
 
 #define MSF_TO_FAD(m,s,f) ((m * 4500) + (s * 75) + f)
@@ -411,376 +414,122 @@ static FILE* OpenFile(char* buffer, const char* cue) {
 
 static int LoadBinCue(const char *cuefilename, FILE *iso_file)
 {
-  long size;
-  char *temp_buffer, *temp_buffer2;
-  unsigned int track_num;
-  unsigned int indexnum, min, sec, frame;
-  unsigned int pregap = 0;
-  char *p, *p2;
-  track_info_struct trk[100];
-  int file_size;
-  int i;
-  FILE * bin_file;
-  //int matched = 0;
-
-  memset(trk, 0, sizeof(trk));
-  disc.session_num = 1;
-  disc.session = malloc(sizeof(session_info_struct) * disc.session_num);
-  if (disc.session == NULL)
-  {
-    YabSetError(YAB_ERR_MEMORYALLOC, NULL);
-    return -1;
-  }
-
-  fseek(iso_file, 0, SEEK_END);
-  size = ftell(iso_file);
-
-  if (size <= 0)
-  {
-    YabSetError(YAB_ERR_FILEREAD, cuefilename);
-    return -1;
-  }
-
-  fseek(iso_file, 0, SEEK_SET);
-
-  // Allocate buffer with enough space for reading cue
-  if ((temp_buffer = (char *)calloc(size, 1)) == NULL)
-    return -1;
-
-  // Skip image filename
-  if (fscanf(iso_file, "FILE \"%*[^\"]\" %*s\r\n") == EOF)
-  {
-    free(temp_buffer);
-    return -1;
-  }
-
-  // Time to generate TOC
-  for (;;)
-  {
-    // Retrieve a line in cue
-    if (fscanf(iso_file, "%s", temp_buffer) == EOF)
-      break;
-
-    // Figure out what it is
-    if (strncmp(temp_buffer, "TRACK", 5) == 0)
-    {
-      // Handle accordingly
-      if (fscanf(iso_file, "%d %[^\r\n]\r\n", &track_num, temp_buffer) == EOF)
-        break;
-
-      if (strncmp(temp_buffer, "MODE1", 5) == 0 ||
-        strncmp(temp_buffer, "MODE2", 5) == 0)
-      {
-        // Figure out the track sector size
-        trk[track_num - 1].sector_size = atoi(temp_buffer + 6);
-        trk[track_num - 1].ctl_addr = 0x41;
-      }
-      else if (strncmp(temp_buffer, "AUDIO", 5) == 0)
-      {
-        // Update toc entry
-        trk[track_num - 1].sector_size = 2352;
-        trk[track_num - 1].ctl_addr = 0x01;
-      }
-    }
-    else if (strncmp(temp_buffer, "INDEX", 5) == 0)
-    {
-      // Handle accordingly
-
-      if (fscanf(iso_file, "%d %d:%d:%d\r\n", &indexnum, &min, &sec, &frame) == EOF)
-        break;
-
-      if (indexnum == 1)
-      {
-        // Update toc entry
-        trk[track_num - 1].fad_start = (MSF_TO_FAD(min, sec, frame) + pregap + 150);
-        trk[track_num - 1].file_offset = MSF_TO_FAD(min, sec, frame) * trk[track_num - 1].sector_size;
-      }
-    }
-    else if (strncmp(temp_buffer, "PREGAP", 6) == 0)
-    {
-      if (fscanf(iso_file, "%d:%d:%d\r\n", &min, &sec, &frame) == EOF)
-        break;
-
-      pregap += MSF_TO_FAD(min, sec, frame);
-    }
-    else if (strncmp(temp_buffer, "POSTGAP", 7) == 0)
-    {
-      if (fscanf(iso_file, "%d:%d:%d\r\n", &min, &sec, &frame) == EOF)
-        break;
-    }
-    else if (strncmp(temp_buffer, "FILE", 4) == 0)
-    {
-      //YabSetError(YAB_ERR_OTHER, "Unsupported cue format");
-      free(temp_buffer);
-      fseek(iso_file, 0, SEEK_SET);
-      return LoadBinCueMultiFile(cuefilename, iso_file);
-    }
-  }
-
-  trk[track_num].file_offset = 0;
-  trk[track_num].fad_start = 0xFFFFFFFF;
-
-  // Go back, retrieve image filename
-  fseek(iso_file, 0, SEEK_SET);
-  fscanf(iso_file, "FILE \"%[^\"]\" %*s\r\n", temp_buffer);
-
-
-  // check if File deskmode or not
-  // Now go and open up the image file, figure out its size, etc.
-  if ((bin_file = fopen(temp_buffer, "rb")) == NULL)
-  {
-    // Ok, exact path didn't work. Let's trim the path and try opening the
-    // file from the same directory as the cue.
-
-    // find the start of filename
-    p = temp_buffer;
-
-    for (;;)
-    {
-      if (strcspn(p, "/\\") == strlen(p))
-        break;
-
-      p += strcspn(p, "/\\") + 1;
-    }
-
-    // append directory of cue file with bin filename
-    if ((temp_buffer2 = (char *)calloc(strlen(cuefilename) + strlen(p) + 1, 1)) == NULL)
-    {
-      free(temp_buffer);
-      return -1;
-    }
-
-    // find end of path
-    p2 = (char *)cuefilename;
-
-    for (;;)
-    {
-      if (strcspn(p2, "/\\") == strlen(p2))
-        break;
-      p2 += strcspn(p2, "/\\") + 1;
-    }
-
-    // Make sure there was at least some kind of path, otherwise our
-    // second check is pretty useless
-    if (cuefilename == p2 && temp_buffer == p)
-    {
-      free(temp_buffer);
-      free(temp_buffer2);
-      return -1;
-    }
-
-    strncpy(temp_buffer2, cuefilename, p2 - cuefilename);
-    strcat(temp_buffer2, p);
-
-    // Let's give it another try
-    bin_file = fopen(temp_buffer2, "rb");
-    free(temp_buffer2);
-
-    if (bin_file == NULL)
-    {
-      YabSetError(YAB_ERR_FILENOTFOUND, temp_buffer);
-      free(temp_buffer);
-      return -1;
-    }
-  }
-
-  fseek(bin_file, 0, SEEK_END);
-  file_size = ftell(bin_file);
-  fseek(bin_file, 0, SEEK_SET);
-
-  for (i = 0; i < track_num; i++)
-  {
-    trk[i].fad_end = trk[i + 1].fad_start - 1;
-    trk[i].file_id = 0;
-    trk[i].fp = bin_file;
-    trk[i].file_size = file_size;
-  }
-
-  trk[track_num - 1].fad_end = trk[track_num - 1].fad_start + (file_size - trk[track_num - 1].file_offset) / trk[track_num - 1].sector_size;
-
-  disc.session[0].fad_start = 150;
-  disc.session[0].fad_end = trk[track_num - 1].fad_end;
-  disc.session[0].track_num = track_num;
-  disc.session[0].track = malloc(sizeof(track_info_struct) * disc.session[0].track_num);
-  if (disc.session[0].track == NULL)
-  {
-    YabSetError(YAB_ERR_MEMORYALLOC, NULL);
-    free(disc.session);
-    disc.session = NULL;
-    return -1;
-  }
-
-  memcpy(disc.session[0].track, trk, track_num * sizeof(track_info_struct));
-
-  // buffer is no longer needed
-  free(temp_buffer);
-
-  fclose(iso_file);
-  return 0;
-}
-
-
-static int LoadBinCueMultiFile(const char *cuefilename, FILE *iso_file)
-{
-   long size;
-   char* temp_buffer;
-   unsigned int track_num;
-   unsigned int indexnum, min, sec, frame;
-   unsigned int pregap=0;
-   track_info_struct trk[100];
-   //int i;
-   //int matched = 0;
-   FILE *trackfp = NULL;
-   int trackfp_size = 0;
-   int fad = 0;
-   int current_file_id = 0;
-
-   memset(trk, 0, sizeof(trk));
-   disc.session_num = 1;
-   disc.session = malloc(sizeof(session_info_struct) * disc.session_num);
-   if (disc.session == NULL)
-   {
-      YabSetError(YAB_ERR_MEMORYALLOC, NULL);
-      return -1;
-   }
+   CueSheet *cue = NULL;
+   CueTrackLayout *layout = NULL;
+   track_info_struct *tracks = NULL;
+   FILE *fp[CUE_MAX_FILES] = { NULL };
+   uint64_t size[CUE_MAX_FILES] = { 0 };
+   int used[CUE_MAX_FILES] = { 0 };
+   char *text = NULL;
+   char name[CUE_NAME_MAX];
+   uint32_t leadout = 0;
+   long len;
+   int i, ret = -1;
 
    fseek(iso_file, 0, SEEK_END);
-   size = ftell(iso_file);
-
-   if(size <= 0)
+   len = ftell(iso_file);
+   if (len <= 0)
    {
       YabSetError(YAB_ERR_FILEREAD, cuefilename);
       return -1;
    }
-
    fseek(iso_file, 0, SEEK_SET);
 
-   // Allocate buffer with enough space for reading cue
-   if ((temp_buffer = (char *)calloc(size, 1)) == NULL)
-      return -1;
-
-   // Time to generate TOC
-   for (;;)
+   text = malloc(len + 1);
+   cue = malloc(sizeof(*cue));
+   layout = malloc(sizeof(*layout) * CUE_MAX_TRACKS);
+   if (text == NULL || cue == NULL || layout == NULL)
    {
-      // Retrieve a line in cue
-      if (fscanf(iso_file, "%s", temp_buffer) == EOF)
-         break;
+      YabSetError(YAB_ERR_MEMORYALLOC, NULL);
+      goto done;
+   }
+   if (fread(text, 1, len, iso_file) != (size_t)len)
+   {
+      YabSetError(YAB_ERR_FILEREAD, cuefilename);
+      goto done;
+   }
+   text[len] = 0;
 
-      if (strncmp(temp_buffer, "FILE", 4) == 0)
-      {
-         fscanf(iso_file, " \"%[^\"]\"", temp_buffer);
-         trackfp = OpenFile(temp_buffer, cuefilename);
-         if (trackfp == NULL) {
-           printf("Can not open file %s\n", temp_buffer);
-           free(temp_buffer);
-           return -1;
-         }
-         fseek(trackfp, 0, SEEK_END);
-         trackfp_size = ftell(trackfp);
-         fseek(trackfp, 0, SEEK_SET);
-         current_file_id++;
-         continue;
-      }
-
-      // Figure out what it is
-      if (strncmp(temp_buffer, "TRACK", 5) == 0)
-      {
-         // Handle accordingly
-         if (fscanf(iso_file, "%d %[^\r\n]\r\n", &track_num, temp_buffer) == EOF)
-            break;
-
-         trk[track_num-1].fp = trackfp;
-         trk[track_num-1].file_size = trackfp_size;
-         trk[track_num-1].file_id = current_file_id;
-
-         if (track_num == 1) {
-           fad += 150; // lead-in
-         }
-
-         if (track_num > 1) {
-           fad += (trk[track_num-2].file_size-trk[track_num-2].file_offset)/trk[track_num-2].sector_size;
-           trk[track_num-2].fad_end = trk[track_num-2].fad_start+(trk[track_num-2].file_size-trk[track_num-2].file_offset)/trk[track_num-2].sector_size;
-         }
-
-         if (strncmp(temp_buffer, "MODE1", 5) == 0 ||
-            strncmp(temp_buffer, "MODE2", 5) == 0)
-         {
-            // Figure out the track sector size
-            trk[track_num-1].sector_size = atoi(temp_buffer + 6);
-            trk[track_num-1].ctl_addr = 0x41;
-         }
-         else if (strncmp(temp_buffer, "AUDIO", 5) == 0)
-         {
-            // Update toc entry
-            trk[track_num-1].sector_size = 2352;
-            trk[track_num-1].ctl_addr = 0x01;
-         }
-         trk[track_num - 1].fad_start = 0;
-      }
-      else if (strncmp(temp_buffer, "INDEX", 5) == 0)
-      {
-         // Handle accordingly
-
-         if (fscanf(iso_file, "%d %d:%d:%d\r\n", &indexnum, &min, &sec, &frame) == EOF)
-            break;
-
-         // Data tracks (except first track) ignore pregap
-         if (indexnum == 0 && trk[track_num - 1].ctl_addr == 0x41) {
-           fad += MSF_TO_FAD(min, sec, frame) + pregap;
-           trk[track_num - 1].fad_start = fad;
-           trk[track_num - 1].file_offset = MSF_TO_FAD(min, sec, frame) * trk[track_num - 1].sector_size;
-         }
-
-         // Audio tracks jump to pregap
-         if (indexnum == 1 && trk[track_num - 1].fad_start == 0 )
-         {
-            fad += MSF_TO_FAD(min, sec, frame) + pregap;
-            trk[track_num - 1].fad_start = fad;
-            trk[track_num - 1].file_offset = MSF_TO_FAD(min, sec, frame) * trk[track_num - 1].sector_size;
-         }
-
-      }
-      else if (strncmp(temp_buffer, "PREGAP", 6) == 0)
-      {
-         if (fscanf(iso_file, "%d:%d:%d\r\n", &min, &sec, &frame) == EOF)
-            break;
-
-         pregap += MSF_TO_FAD(min, sec, frame);
-      }
-      else if (strncmp(temp_buffer, "POSTGAP", 7) == 0)
-      {
-         if (fscanf(iso_file, "%d:%d:%d\r\n", &min, &sec, &frame) == EOF)
-            break;
-      }
+   if (cue_Parse(text, len, cue) != 0)
+   {
+      YabSetError(YAB_ERR_OTHER, cue->error);
+      goto done;
    }
 
-   trk[track_num].file_offset = 0;
-   trk[track_num].fad_start = 0xFFFFFFFF;
-
-   trk[track_num-1].fad_end = trk[track_num-1].fad_start+(trk[track_num-1].file_size-trk[track_num-1].file_offset)/trk[track_num-1].sector_size;
-
-   for (int i = 0; i < track_num - 1; i++) {
-     trk[i].fad_end = trk[i + 1].fad_start - 1;
+   // Open every file the sheet names and measure it
+   for (i = 0; i < cue->file_num; i++)
+   {
+      strcpy(name, cue->file[i]);
+      if ((fp[i] = OpenFile(name, cuefilename)) == NULL)
+         goto done;
+      fseek(fp[i], 0, SEEK_END);
+      size[i] = ftell(fp[i]);
+      fseek(fp[i], 0, SEEK_SET);
    }
 
-   //for (int i =0; i<track_num; i++) printf("Track %d [%d - %d]\n", i+1, trk[i].fad_start, trk[i].fad_end);
+   if (cue_Layout(cue, size, layout, &leadout) != 0)
+   {
+      YabSetError(YAB_ERR_OTHER, cue->error);
+      goto done;
+   }
 
-   disc.session[0].fad_start = 150;
-   disc.session[0].fad_end = trk[track_num-1].fad_end;
-   disc.session[0].track_num = track_num;
-   disc.session[0].track = malloc(sizeof(track_info_struct) * disc.session[0].track_num);
-   if (disc.session[0].track == NULL)
+   disc.session_num = 1;
+   disc.session = malloc(sizeof(session_info_struct) * disc.session_num);
+   tracks = calloc(cue->track_num, sizeof(track_info_struct));
+   if (disc.session == NULL || tracks == NULL)
    {
       YabSetError(YAB_ERR_MEMORYALLOC, NULL);
       free(disc.session);
       disc.session = NULL;
-      return -1;
+      disc.session_num = 0;
+      goto done;
    }
 
-   memcpy(disc.session[0].track, trk, track_num * sizeof(track_info_struct));
+   for (i = 0; i < cue->track_num; i++)
+   {
+      const CueTrack *ct = &cue->track[i];
 
+      tracks[i].ctl_addr = ct->audio ? 0x01 : 0x41;
+      tracks[i].sector_size = ct->sector_size;
+      tracks[i].first_fad = layout[i].first_fad;
+      tracks[i].read_start = layout[i].read_start;
+      tracks[i].fad_start = layout[i].fad_start;
+      tracks[i].fad_end = layout[i].fad_end;
+      tracks[i].file_offset = layout[i].file_offset;
+      tracks[i].file_id = ct->file_id;
+      tracks[i].fp = fp[ct->file_id];
+      tracks[i].file_size = size[ct->file_id];
+      used[ct->file_id] = 1;
+   }
+
+   disc.session[0].fad_start = 150;
+   disc.session[0].fad_end = leadout;
+   disc.session[0].track_num = cue->track_num;
+   disc.session[0].track = tracks;
+   tracks = NULL;
+   ret = 0;
+
+   // The disc owns the files its tracks are in. A FILE without tracks is of no use.
+   for (i = 0; i < cue->file_num; i++)
+   {
+      if (!used[i])
+         fclose(fp[i]);
+      fp[i] = NULL;
+   }
    fclose(iso_file);
-   return 0;
+
+done:
+   if (ret != 0)
+   {
+      for (i = 0; i < CUE_MAX_FILES; i++)
+         if (fp[i])
+            fclose(fp[i]);
+   }
+   free(tracks);
+   free(layout);
+   free(cue);
+   free(text);
+   return ret;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -813,6 +562,8 @@ static int LoadISO(FILE *iso_file)
    track = disc.session[0].track;
    track->ctl_addr = 0x41;
    track->fad_start = 150;
+   track->first_fad = 150;
+   track->read_start = 150;
    track->file_offset = 0;
    track->fp = iso_file;
    fseek(iso_file, 0, SEEK_END);
@@ -863,6 +614,7 @@ static int ISOCDInit(const char * iso) {
    memset(isoTOC, 0xFF, 0xCC * 2);
    memset(&disc, 0, sizeof(disc));
    iso_cd_status = 0;
+   currentTrack = NULL;
 
    if (!iso)
       return -1;
@@ -936,6 +688,7 @@ static int ISOCDInit(const char * iso) {
 
 static void ISOCDDeInit(void) {
    int i, j, k;
+   currentTrack = NULL;
    if (disc.session)
    {
       for (i = 0; i < disc.session_num; i++)
@@ -992,8 +745,6 @@ static s32 ISOCDReadTOC(u32 * TOC) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-track_info_struct *currentTrack = NULL;
-
 static int ISOCDReadSectorFAD(u32 FAD, void *buffer) {
    int i,j;
    //size_t num_read = 0;
@@ -1012,7 +763,7 @@ static int ISOCDReadSectorFAD(u32 FAD, void *buffer) {
    {
       for (j = 0; j < disc.session[i].track_num; j++)
       {
-         if (FAD >= disc.session[i].track[j].fad_start &&
+         if (FAD >= disc.session[i].track[j].first_fad &&
              FAD <= disc.session[i].track[j].fad_end)
          {
             track_info_struct *track = &disc.session[i].track[j];
@@ -1031,7 +782,12 @@ static int ISOCDReadSectorFAD(u32 FAD, void *buffer) {
       CDLOG("Warning: Sector not found in track list\n");
       return 0;
    }
-   offset = currentTrack->file_offset + (FAD-currentTrack->fad_start) * currentTrack->sector_size;
+
+   // A PREGAP is not in the file and reads as silence
+   if (FAD < currentTrack->read_start)
+      return 1;
+
+   offset = currentTrack->file_offset + (FAD-currentTrack->read_start) * currentTrack->sector_size;
 
    fseek(currentTrack->fp, offset, SEEK_SET);
 
@@ -1075,6 +831,18 @@ static int ISOCDReadSectorFAD(u32 FAD, void *buffer) {
    {
       memcpy(buffer, syncHdr, 12);
       fread((char *)buffer + 0x10, 2048, 1, currentTrack->fp);
+   }
+   else if (currentTrack->sector_size == 2336)
+   {
+      // Mode 2 without the sync and the header: the header is the sector's own address
+      u8 *sector = buffer;
+
+      memcpy(sector, syncHdr, 12);
+      sector[12] = ((FAD / 4500) / 10 << 4) | ((FAD / 4500) % 10);
+      sector[13] = (((FAD / 75) % 60) / 10 << 4) | (((FAD / 75) % 60) % 10);
+      sector[14] = ((FAD % 75) / 10 << 4) | ((FAD % 75) % 10);
+      sector[15] = 2;
+      fread(sector + 0x10, 2336, 1, currentTrack->fp);
    }
 	return 1;
 }

@@ -7,7 +7,7 @@ This software is licensed under the GNU General Public License v2, available at:
 **DISCLAIMER:** This project is experimental and in no way close to good in terms of code quality and stability (this is to be expected), so you may find a lot of bugs/crashes/softlocks.
 
 ### Features
-- CUE/BIN or CHD file support.
+- CUE/BIN or CHD file support. Redump dumps work as they are: one BIN per track with its own pregap, or a single BIN, and PREGAP, INDEX 00 and INDEX 01 are laid out the way the disc has them.
 - GameCube, Wiimote, Classic, Wii U Pro, N64 controller support.
 - SD and/or USB storage.
 - FPS counter option.
