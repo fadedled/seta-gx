@@ -75,6 +75,9 @@ typedef struct {
 	//PortData_struct port2;
 	u8 clocksync;
 	u32 basetime;  // Safe until early 2106.  After that you're on your own (:
+	s64 rtc_offset;	// seconds from the Wii's clock to the Saturn's, what SETTIME changes
+	u8 has_smem;	// SETSMEM has been run on this console
+	u8 has_offset;	// so has SETTIME
 } SmpcInternal;
 
 extern SmpcInternal * SmpcInternalVars;
