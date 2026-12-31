@@ -77,7 +77,7 @@ typedef struct {
 	u32 basetime;  // Safe until early 2106.  After that you're on your own (:
 } SmpcInternal;
 
-extern SmpcInternal * SmpcInternalVars;
+extern SmpcInternal SmpcInternalVars;
 
 int SmpcInit(u8 regionid, int clocksync, u32 basetime);
 void SmpcDeInit(void);

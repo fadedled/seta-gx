@@ -92,7 +92,6 @@ int main(int argc, char **argv)
 
 	//Init video/gui
 	SVI_Init();
-	per_Init();
 	gui_Init();
 
 try_init:

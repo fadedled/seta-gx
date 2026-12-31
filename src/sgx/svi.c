@@ -328,19 +328,45 @@ void SVI_CopyXFB(u32 x, u32 y)
 }
 
 
-void SVI_CopyFrame(void)
+static void _SVI_DarkenFrame(u32 w, u32 h, u8 dark_intensity)
+{
+	GXColor konst = {0, 0, 0, dark_intensity};
+	GX_SetTevKColor(GX_KCOLOR0, konst);
+	GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+	GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
+	GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_KONST);
+	GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+
+	GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+	GX_Begin(GX_TRIANGLESTRIP, GX_VTXFMT4, 4);
+		GX_Position2s16(0, 0);
+		GX_Position2s16(w, 0);
+		GX_Position2s16(0, h);
+		GX_Position2s16(w, h);
+	GX_End();
+}
+
+void SVI_CopyFrame(u8 dark_intensity)
 {
 	osd_Draw();
 
-	GX_SetScissor(0, 0, 640, 480);
-	GX_ClearVtxDesc();
-	GX_SetVtxDesc(GX_VA_POS,  GX_DIRECT);
 	//Set up general TEV
 	GX_SetNumTevStages(1);
 	GX_SetNumTexGens(1);
 	GX_SetNumChans(0);
 	GX_SetNumIndStages(0);
 	GX_SetTevDirect(GX_TEVSTAGE0);
+
+	GX_SetScissor(0, 0, 640, 480);
+	GX_ClearVtxDesc();
+	GX_SetVtxDesc(GX_VA_POS,  GX_DIRECT);
+
+	if (dark_intensity) {
+		_SVI_DarkenFrame(vdp2_disp_w, vdp2_disp_h, dark_intensity);
+	}
+
 	//TEXMAP6 is for VDP2 scalible: a full turn of the wrist is a full turn in the game, a tilt is a tilt, the audio plays in the controller speaker, the rumble answers to the game, and two controllers work independently. Where the real remote and the DualShock 4 ng
 	SGX_SetOtherTex(GX_TEXMAP5, fb_scale_tex, GX_TF_RGB565, vdp2_disp_w, vdp2_disp_h, 0);
 	GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, scale_mtx);

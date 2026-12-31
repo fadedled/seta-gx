@@ -15,411 +15,302 @@
 
 #include "debug.h"
 #include "peripheral.h"
-#include <ogcsys.h>
+#include "config.h"
+#include "gui/joypad.h"
+
+#include <ogc/pad.h>
 #include <wiiuse/wpad.h>
 #include <ogc/n64.h>
-#include "config.h"
-
-//For wii u version
-#ifdef WII_U_VERSION
 #include <wiidrc/wiidrc.h>
 
-u32 wiiu_inited;
-#endif /* WII_U_VERSION */
-
-
+u32 exit_code;
 PerData per_data;
-PerPad perpad[PER_PADMAX];
 
 
-void per_Init(void)
+static u32 per_N64ToSat(u8 *data, const Joypad *pad)
 {
-	PAD_Init();
-	WPAD_Init();
-#ifdef WII_U_VERSION
-	WiiDRC_Init();
-	wiiu_inited = WiiDRC_Inited();
-#endif
-	WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
-	per_data.ids[0] = PER_ID_DIGITAL;
+	u32 data_size = 0;
+	u32 btns = pad->btn;
+	exit_code |= (btns & (N64_BUTTON_L | N64_BUTTON_Z)) == (N64_BUTTON_L | N64_BUTTON_Z);
+
+	//Check controllers
+	if (CONF_GET_OPT(CONF_OPT_CONTROLLER_TYPE) == 0) { // Standard
+		btns |=  N64_AXIS_TO_DIGITAL(pad->x, pad->y);
+		data[0] = PER_ID_DIGITAL;
+		data[2] = 0x03;
+		data_size = 3;
+	} else { //analogue
+		data[0] = PER_ID_ANALOGUE;
+		data[2] = 0x00;
+		data[3] = ((u8) pad->x) + 128;
+		data[4] = ((u8) -pad->y) + 128;
+		data[5] = (((btns >> N64_BIT_R) & 1) << 7) - 1;
+		data[6] = (((btns >> N64_BIT_L) & 1) << 7) - 1;
+		data_size = 7;
+	}
+
+	data[1] =
+		(((btns >> N64_BIT_CD) & 1)    << PAD_D0_B) |
+		(((btns >> N64_BIT_A) & 1)     << PAD_D0_A) |
+		(((btns >> N64_BIT_CR) & 1)    << PAD_D0_C) |
+		(((btns >> N64_BIT_STR) & 1)   << PAD_D0_STR)  |
+		(((btns >> N64_BIT_UP) & 1)    << PAD_D0_UP)   |
+		(((btns >> N64_BIT_DOWN) & 1)  << PAD_D0_DOWN) |
+		(((btns >> N64_BIT_LEFT) & 1)  << PAD_D0_LEFT) |
+		(((btns >> N64_BIT_RIGHT) & 1) << PAD_D0_RIGHT);
+	data[1] = ~data[1];
+	data[2] |=
+		(((btns >> N64_BIT_L) & 1)  << PAD_D1_L) |
+		(((btns >> N64_BIT_B) & 1)  << PAD_D1_X) |
+		(((btns >> N64_BIT_CL) & 1) << PAD_D1_Y) |
+		(((btns >> N64_BIT_CU) & 1) << PAD_D1_Z) |
+		(((btns >> N64_BIT_R) & 1)  << PAD_D1_R);
+	data[2] = ~data[2];
+	return data_size;
 }
 
 
-static void per_N64ToSat(u32 indx, u32 *exit_code)
+static u32 per_GCToSat(u8 *data, const Joypad *pad)
 {
-	//s8 axis_x = perpad[indx].x;
-	//s8 axis_y = perpad[indx].y;
-	//TODO: only do this when using the ANALOGUE controller
-	u32 btns = perpad[indx].btn;
-	*exit_code |= (btns & (N64_BUTTON_L | N64_BUTTON_Z)) == (N64_BUTTON_L | N64_BUTTON_Z);
-	//TODO: UNCOMMENT
+	u32 data_size = 0;
+	u32 btns = pad->btn;
+	exit_code |= (btns & (PAD_BUTTON_START | PAD_TRIGGER_Z)) == (PAD_BUTTON_START | PAD_TRIGGER_Z);
+	//Check controllers
+	if (CONF_GET_OPT(CONF_OPT_CONTROLLER_TYPE) == 0) { // Standard
+		btns |=  GC_AXIS_TO_DIGITAL(pad->x, pad->y);
+		data[0] = PER_ID_DIGITAL;
+		data[2] = 0x03;
+		data_size = 3;
+	} else { //analogue
+		data[0] = PER_ID_ANALOGUE;
+		data[2] = 0x00;
+		data[3] = ((u8) pad->x) + 128;
+		data[4] = ((u8) -pad->y) + 128;
+		data[5] = pad->tr;
+		data[6] = pad->tl;
+		data_size = 7;
+	}
 
-	//N64 controller is basically a Saturn controller, no need for remap
-	u32 sat_btns =
-	(((btns >> N64_BIT_CD) & 1)    << PAD_DI_BIT_B) |
-	(((btns >> N64_BIT_A) & 1)     << PAD_DI_BIT_A) |
-	(((btns >> N64_BIT_CR) & 1)    << PAD_DI_BIT_C) |
-	(((btns >> N64_BIT_STR) & 1)   << PAD_DI_BIT_STR) |
-	(((btns >> N64_BIT_UP) & 1)    << PAD_DI_BIT_UP) |
-	(((btns >> N64_BIT_DOWN) & 1)  << PAD_DI_BIT_DOWN) |
-	(((btns >> N64_BIT_LEFT) & 1)  << PAD_DI_BIT_LEFT) |
-	(((btns >> N64_BIT_RIGHT) & 1) << PAD_DI_BIT_RIGHT) |
-	(((btns >> N64_BIT_L) & 1)     << PAD_DI_BIT_L) |
-	(((btns >> N64_BIT_B) & 1)     << PAD_DI_BIT_X) |
-	(((btns >> N64_BIT_CL) & 1)    << PAD_DI_BIT_Y) |
-	(((btns >> N64_BIT_CU) & 1)    << PAD_DI_BIT_Z) |
-	(((btns >> N64_BIT_R) & 1)     << PAD_DI_BIT_R) |
-	0x0400;	//First 2 bits must be 0
-	perpad[indx].btn = sat_btns;
+	data[1] =
+		(((btns >> GC_BIT_A) & 1)     << PAD_D0_B) |
+		(((btns >> GC_BIT_B) & 1)     << PAD_D0_A) |
+		(((btns >> GC_BIT_X) & 1)     << PAD_D0_C) |
+		(((btns >> GC_BIT_STR) & 1)   << PAD_D0_STR)  |
+		(((btns >> GC_BIT_UP) & 1)    << PAD_D0_UP)   |
+		(((btns >> GC_BIT_DOWN) & 1)  << PAD_D0_DOWN) |
+		(((btns >> GC_BIT_LEFT) & 1)  << PAD_D0_LEFT) |
+		(((btns >> GC_BIT_RIGHT) & 1) << PAD_D0_RIGHT);
+	data[1] = ~data[1];
+	data[2] |=
+		(((btns >> GC_BIT_L) & 1)  << PAD_D1_L) |
+		(((btns >> GC_BIT_Z2) & 1) << PAD_D1_X) |
+		(((btns >> GC_BIT_Y) & 1)  << PAD_D1_Y) |
+		(((btns >> GC_BIT_Z) & 1)  << PAD_D1_Z) |
+		(((btns >> GC_BIT_R) & 1)  << PAD_D1_R);
+	data[2] = ~data[2];
+	return data_size;
 }
 
-
-static void per_GCToSat(u32 indx, u32 *exit_code)
+static u32 per_WiiToSat(u8 *data, const Joypad *pad)
 {
-	s8 axis_x = perpad[indx].x;
-	s8 axis_y = perpad[indx].y;
-	//TODO: only do this when using the ANALOGUE controller
-	u32 btns = perpad[indx].btn | GC_AXIS_TO_DIGITAL(axis_x, axis_y);
-	//Use C-stick as another button
-	btns |=  (u32) ((perpad[indx].sy > 32) | (perpad[indx].sy < -32)) << GC_BIT_Z2;
-	*exit_code |= (btns & (PAD_BUTTON_START | PAD_TRIGGER_Z)) == (PAD_BUTTON_START | PAD_TRIGGER_Z);
+	u32 data_size = 0;
+	u32 btns = pad->btn;
+	exit_code |= (btns & WPAD_CLASSIC_BUTTON_HOME) | (btns & WPAD_BUTTON_HOME);
 
-	//TODO: get the user defined bits for the buttons
-	u32 sat_btns =
-		(((btns >> GC_BIT_A) & 1) << PAD_DI_BIT_B) |
-		(((btns >> GC_BIT_B) & 1) << PAD_DI_BIT_A) |
-		(((btns >> GC_BIT_X) & 1) << PAD_DI_BIT_C) |
-		(((btns >> GC_BIT_STR) & 1) << PAD_DI_BIT_STR) |
-		(((btns >> GC_BIT_UP) & 1) << PAD_DI_BIT_UP) |
-		(((btns >> GC_BIT_DOWN) & 1) << PAD_DI_BIT_DOWN) |
-		(((btns >> GC_BIT_LEFT) & 1) << PAD_DI_BIT_LEFT) |
-		(((btns >> GC_BIT_RIGHT) & 1) << PAD_DI_BIT_RIGHT) |
-		(((btns >> GC_BIT_L) & 1) << PAD_DI_BIT_L) |
-		(((btns >> GC_BIT_Z2) & 1) << PAD_DI_BIT_X) |
-		(((btns >> GC_BIT_Y) & 1) << PAD_DI_BIT_Y) |
-		(((btns >> GC_BIT_Z) & 1) << PAD_DI_BIT_Z) |
-		(((btns >> GC_BIT_R) & 1) << PAD_DI_BIT_R) |
-		0x0400;	//First 2 bits must be 0
-	perpad[indx].btn = sat_btns;
-}
-
-static void per_WiiToSat(u32 indx, u32 *exit_code)
-{
-	s8 axis_x = 0;
-	s8 axis_y = 0;
-	//TODO: only do this when using the ANALOGUE controller
-	u32 btns = perpad[indx].btn | CLASSIC_AXIS_TO_DIGITAL(axis_x, axis_y);
-	*exit_code |= (btns & WPAD_BUTTON_HOME);
-
-	//TODO: get the user defined bits for the buttons
-	u32 sat_btns =
-	(((btns >> WII_BIT_A) & 1) << PAD_DI_BIT_A) |
-	(((btns >> WII_BIT_1) & 1) << PAD_DI_BIT_B) |
-	(((btns >> WII_BIT_2) & 1) << PAD_DI_BIT_C) |
-	(((btns >> WII_BIT_PLUS) & 1) << PAD_DI_BIT_STR) |
-	(((btns >> WII_BIT_RIGHT) & 1) << PAD_DI_BIT_UP) |
-	(((btns >> WII_BIT_LEFT) & 1) << PAD_DI_BIT_DOWN) |
-	(((btns >> WII_BIT_UP) & 1) << PAD_DI_BIT_LEFT) |
-	(((btns >> WII_BIT_DOWN) & 1) << PAD_DI_BIT_RIGHT) |
-	//(((btns >> WII_BIT_L) & 1) << PAD_DI_BIT_L) |
-	(((btns >> WII_BIT_MINUS) & 1) << PAD_DI_BIT_X) |
-	(((btns >> WII_BIT_B) & 1) << PAD_DI_BIT_Y) |
-	//(((btns >> WII_BIT_ZR) & 1) << PAD_DI_BIT_Z) |
-	//(((btns >> WII_BIT_R) & 1) << PAD_DI_BIT_R) |
-	0x0400;	//First 2 bits must be 0
-	perpad[indx].btn = sat_btns;
-}
-
-static void per_ClassicToSat(u32 indx, u32 *exit_code)
-{
-	s8 axis_x = perpad[indx].x;
-	s8 axis_y = perpad[indx].y;
-	//TODO: only do this when using the ANALOGUE controller
-
-	u32 btns = perpad[indx].btn;
-	btns |= CLASSIC_AXIS_TO_DIGITAL(axis_x, axis_y);
-	*exit_code |= (btns & WPAD_CLASSIC_BUTTON_HOME) | (btns & WPAD_BUTTON_HOME);
-
-	//TODO: get the user defined bits for the buttons
-	u32 sat_btns =
-	(((btns >> WCL_BIT_Y) & 1) << PAD_DI_BIT_A) |
-	(((btns >> WCL_BIT_B) & 1) << PAD_DI_BIT_B) |
-	(((btns >> WCL_BIT_A) & 1) << PAD_DI_BIT_C) |
-	(((btns >> WCL_BIT_PLUS) & 1) << PAD_DI_BIT_STR) |
-	(((btns >> WCL_BIT_UP) & 1) << PAD_DI_BIT_UP) |
-	(((btns >> WCL_BIT_DOWN) & 1) << PAD_DI_BIT_DOWN) |
-	(((btns >> WCL_BIT_LEFT) & 1) << PAD_DI_BIT_LEFT) |
-	(((btns >> WCL_BIT_RIGHT) & 1) << PAD_DI_BIT_RIGHT) |
-	(((btns >> WCL_BIT_L) & 1) << PAD_DI_BIT_L) |
-	(((btns >> WCL_BIT_X) & 1) << PAD_DI_BIT_X) |
-	(((btns >> WCL_BIT_ZL) & 1) << PAD_DI_BIT_Y) |
-	(((btns >> WCL_BIT_ZR) & 1) << PAD_DI_BIT_Z) |
-	(((btns >> WCL_BIT_R) & 1) << PAD_DI_BIT_R) |
-	0x0400;	//First 2 bits must be 0
-	perpad[indx].btn = sat_btns;
-}
-
-#ifdef WII_U_VERSION
-static void per_WiiUToSat(u32 indx, u32 *exit_code)
-{
-	s8 axis_x = perpad[indx].x;
-	s8 axis_y = perpad[indx].y;
-	//TODO: only do this when using the ANALOGUE controller
-
-	u32 btns = perpad[indx].btn;
-	btns |= CLASSIC_AXIS_TO_DIGITAL(axis_x, axis_y);
-	*exit_code |= (btns & WIIDRC_BUTTON_HOME);
-
-	//TODO: get the user defined bits for the buttons
-	u32 sat_btns =
-	(((btns >> WIIU_BIT_Y) & 1) << PAD_DI_BIT_A) |
-	(((btns >> WIIU_BIT_B) & 1) << PAD_DI_BIT_B) |
-	(((btns >> WIIU_BIT_A) & 1) << PAD_DI_BIT_C) |
-	(((btns >> WIIU_BIT_PLUS) & 1) << PAD_DI_BIT_STR) |
-	(((btns >> WIIU_BIT_UP) & 1) << PAD_DI_BIT_UP) |
-	(((btns >> WIIU_BIT_DOWN) & 1) << PAD_DI_BIT_DOWN) |
-	(((btns >> WIIU_BIT_LEFT) & 1) << PAD_DI_BIT_LEFT) |
-	(((btns >> WIIU_BIT_RIGHT) & 1) << PAD_DI_BIT_RIGHT) |
-	(((btns >> WIIU_BIT_L) & 1) << PAD_DI_BIT_L) |
-	(((btns >> WIIU_BIT_X) & 1) << PAD_DI_BIT_X) |
-	(((btns >> WIIU_BIT_ZL) & 1) << PAD_DI_BIT_Y) |
-	(((btns >> WIIU_BIT_ZR) & 1) << PAD_DI_BIT_Z) |
-	(((btns >> WIIU_BIT_R) & 1) << PAD_DI_BIT_R) |
-	0x0400;	//First 2 bits must be 0
-	perpad[indx].btn = sat_btns;
-}
-#endif /* WII_U_VERSION */
-
-/* Modified from libogc2's pad.c */
-u32 _per_ScanJoybusPads(u32 *exit_code)
-{
-	PADStatus padstatus[PAD_CHANMAX];
-	N64Status n64status;
-
-	u32 pad_status = 0;
-	u32 padBit;
-	u32 resetBits = 0;
-
-	PAD_Read(padstatus);
-	for (s32 i = 0; i < PAD_CHANMAX; ++i) {
-		padBit = PAD_CHAN_BIT(i);
-
-		switch(padstatus[i].err) {
-		case PAD_ERR_NONE:
-			perpad[i].type     = PAD_TYPE_GCPAD;
-			perpad[i].x        = padstatus[i].stickX;
-			perpad[i].y        = padstatus[i].stickY;
-			perpad[i].sx       = padstatus[i].substickX;
-			perpad[i].sy       = padstatus[i].substickY;
-			perpad[i].prev_btn = perpad[i].btn;
-			perpad[i].btn      = padstatus[i].button;
-			per_GCToSat(i, exit_code);
-			pad_status |= 1 << i;
-			break;
-
-		case PAD_ERR_NO_CONTROLLER:
-			switch(SI_Probe(i)) {
-			case SI_N64_CONTROLLER:
-				N64_GetResponse(i, &n64status);
-
-				switch(n64status.err) {
-				case N64_ERR_READY:
-					perpad[i].type     = PAD_TYPE_N64PAD;
-					perpad[i].x        = n64status.stickX;
-					perpad[i].y        = n64status.stickY;
-					perpad[i].sx       = 0;
-					perpad[i].sy       = 0;
-					perpad[i].prev_btn = perpad[i].btn;
-					perpad[i].btn      = n64status.button;
-					per_N64ToSat(i, exit_code);
-					pad_status |= 1 << i;
-					break;
-
-				case N64_ERR_NO_CONTROLLER:
-					N64_EnablePolling(padBit);
-					goto no_controller;
-					break;
-
-				default:
-					goto not_ready;
-					break;
-				}
-				break;
-
-			case SI_GC_CONTROLLER:
-			case SI_GC_WAVEBIRD:
-				resetBits |= padBit;
-no_controller:
-			default:
-				resetBits |= padBit;
-				break;
-			}
-			break;
-
-not_ready:
-		default:
-			pad_status |= 1 << i;
-			break;
+	//Check controllers
+	//if (CONF_GET_OPT(CONF_OPT_WIIMOTE_GUN) == 0) { // Standard
+	if(1) {
+		data[0] = PER_ID_DIGITAL;
+		data[1] =
+			(((btns >> WII_BIT_A) & 1)     << PAD_D0_B) |
+			(((btns >> WII_BIT_1) & 1)     << PAD_D0_A) |
+			(((btns >> WII_BIT_2) & 1)     << PAD_D0_C) |
+			(((btns >> WII_BIT_PLUS) & 1)  << PAD_D0_STR)  |
+			(((btns >> WII_BIT_RIGHT) & 1) << PAD_D0_UP)   |
+			(((btns >> WII_BIT_LEFT) & 1)  << PAD_D0_DOWN) |
+			(((btns >> WII_BIT_UP) & 1)    << PAD_D0_LEFT) |
+			(((btns >> WII_BIT_DOWN) & 1)  << PAD_D0_RIGHT);
+		data[1] = ~data[1];
+		data[2] = 0x03;
+		data[2] |=
+			(((btns >> WII_BIT_MINUS) & 1)  << PAD_D1_X) |
+			(((btns >> WII_BIT_B) & 1)      << PAD_D1_Y);
+		data[2] = ~data[2];
+		data_size = 3;
+	} else { // Using Virtua Gun
+		data[0] = PER_ID_NONE;
+		data_size = 1;
+		/*
+		perpad[i].id = PER_ID_VIRTUAGUN;
+		if(wpad->ir.smooth_valid){
+			c->gunX = (int)(wpad->ir.sx);
+			c->gunY = (int)((wpad->ir.sy) * (1023.0f/768.0f));
 		}
+		else {
+			c->gunX = gunX;
+			c->gunY = gunY;
+		}
+
+		perpad[i].data[1] = 0x00;
+		perpad[i].data[2] = ((u8) ((s8) pad->xAxisL)) + 128;
+		perpad[i].data[3] = ((u8) ((s8) pad->yAxisL)) + 128;
+		perpad[i].data[4] = (((btns >> WIIU_BIT_R) & 1) << 7) - 1;
+		perpad[i].data[5] = (((btns >> WIIU_BIT_L) & 1) << 7) - 1;
+		*/
 	}
-	if(resetBits) {
-		PAD_Reset(resetBits);
-	}
-	return pad_status;
+	return data_size;
 }
 
+static u32 per_ClassicToSat(u8 *data, const Joypad *pad)
+{
+	u32 data_size = 0;
+	u32 btns = pad->btn;
+	exit_code |= (btns & WPAD_CLASSIC_BUTTON_HOME) | (btns & WPAD_BUTTON_HOME);
+	//Check controllers
+	if (CONF_GET_OPT(CONF_OPT_CONTROLLER_TYPE) == 0) { // Standard
+		btns |=  CLASSIC_AXIS_TO_DIGITAL(pad->x, pad->y);
+		data[0] = PER_ID_DIGITAL;
+		data[2] = 0x03;
+		data_size = 3;
+	} else { //analogue
+		data[0] = PER_ID_ANALOGUE;
+		data[2] = 0x00;
+		data[3] = ((u8) pad->x) + 128;
+		data[4] = ((u8) -pad->y) + 128;
+		data[5] = pad->tr;
+		data[6] = pad->tl;
+		data_size = 7;
+	}
+
+	data[1] =
+		(((btns >> WCL_BIT_Y) & 1)     << PAD_D0_B)    |
+		(((btns >> WCL_BIT_B) & 1)     << PAD_D0_A)    |
+		(((btns >> WCL_BIT_A) & 1)     << PAD_D0_C)    |
+		(((btns >> WCL_BIT_PLUS) & 1)  << PAD_D0_STR)  |
+		(((btns >> WCL_BIT_UP) & 1)    << PAD_D0_UP)   |
+		(((btns >> WCL_BIT_DOWN) & 1)  << PAD_D0_DOWN) |
+		(((btns >> WCL_BIT_LEFT) & 1)  << PAD_D0_LEFT) |
+		(((btns >> WCL_BIT_RIGHT) & 1) << PAD_D0_RIGHT);
+	data[1] = ~data[1];
+	data[2] |=
+		(((btns >> WCL_BIT_L) & 1)  << PAD_D1_L) |
+		(((btns >> WCL_BIT_X) & 1)  << PAD_D1_X) |
+		(((btns >> WCL_BIT_ZL) & 1) << PAD_D1_Y) |
+		(((btns >> WCL_BIT_ZR) & 1) << PAD_D1_Z) |
+		(((btns >> WCL_BIT_R) & 1)  << PAD_D1_R);
+	data[2] = ~data[2];
+	return data_size;
+}
+
+static u32 per_WiiUToSat(u8 *data, const Joypad *pad)
+{
+	u32 data_size = 0;
+	u32 btns = pad->btn;
+	exit_code |= (btns & WIIDRC_BUTTON_HOME);
+	//Check controllers
+	if (CONF_GET_OPT(CONF_OPT_CONTROLLER_TYPE) == 0) { // Standard
+		btns |=  WIIU_AXIS_TO_DIGITAL(pad->x, pad->y);
+		data[0] = PER_ID_DIGITAL;
+		data[2] = 0x03;
+		data_size = 3;
+	} else { //analogue
+		data[0] = PER_ID_ANALOGUE;
+		data[2] = 0x00;
+		data[3] = ((u8) pad->x) + 128;
+		data[4] = ((u8) -pad->y) + 128;
+		data[5] = (((btns >> WIIU_BIT_R) & 1) << 7) - 1;
+		data[6] = (((btns >> WIIU_BIT_L) & 1) << 7) - 1;
+		data_size = 7;
+	}
+
+	data[1] =
+		(((btns >> WIIU_BIT_Y) & 1)     << PAD_D0_B)    |
+		(((btns >> WIIU_BIT_B) & 1)     << PAD_D0_A)    |
+		(((btns >> WIIU_BIT_A) & 1)     << PAD_D0_C)    |
+		(((btns >> WIIU_BIT_PLUS) & 1)  << PAD_D0_STR)  |
+		(((btns >> WIIU_BIT_UP) & 1)    << PAD_D0_UP)   |
+		(((btns >> WIIU_BIT_DOWN) & 1)  << PAD_D0_DOWN) |
+		(((btns >> WIIU_BIT_LEFT) & 1)  << PAD_D0_LEFT) |
+		(((btns >> WIIU_BIT_RIGHT) & 1) << PAD_D0_RIGHT);
+	data[1] = ~data[1];
+	data[2] |=
+		(((btns >> WIIU_BIT_L) & 1)  << PAD_D1_L) |
+		(((btns >> WIIU_BIT_X) & 1)  << PAD_D1_X) |
+		(((btns >> WIIU_BIT_ZL) & 1) << PAD_D1_Y) |
+		(((btns >> WIIU_BIT_ZR) & 1) << PAD_D1_Z) |
+		(((btns >> WIIU_BIT_R) & 1)  << PAD_D1_R);
+	data[2] = ~data[2];
+	return data_size;
+}
+
+u32 _per_ProcessPeripheral(u8 *data, Joypad *pad)
+{
+	u32 size = 0;
+	switch(pad->type) {
+		case PAD_TYPE_NONE:    size = 1; data[0] = PER_ID_NONE; break;
+		case PAD_TYPE_GCPAD:   size = per_GCToSat(data, pad); break;
+		case PAD_TYPE_WIIMOTE: size = per_WiiToSat(data, pad); break;
+		case PAD_TYPE_CLASSIC: size = per_ClassicToSat(data, pad); break;
+		case PAD_TYPE_N64PAD:  size = per_N64ToSat(data, pad); break;
+		case PAD_TYPE_WIIUPAD: size = per_WiiUToSat(data, pad); break;
+	}
+	return size;
+}
 
 u32 per_updatePads()
 {
 	//Reset ports
-	u32 per_num = 0;
-	u32 exit_code = 0;
+	exit_code = 0;
 	per_data.data_sent = 0;
 	per_data.data_size = 2;
 	per_data.data[0] = PER_STAT_NONE;	//Port 1
 	per_data.data[1] = PER_STAT_NONE;	//Port 2
-	per_data.port2_offset = 1;
 
-	//Fill with joybus controllers
-	u32 per_status = _per_ScanJoybusPads(&exit_code);
-
-#ifdef WII_U_VERSION
-	if (wiiu_inited && WiiDRC_Connected()) {
-		WiiDRC_ScanPads();
-		const struct WiiDRCData *drcdat = WiiDRC_Data();
-		//Search for first free port
-		while ((per_status >> per_num) & 1) {
-			per_num++;
-		}
-		perpad[per_num].type = PAD_TYPE_WIIUPAD;
-		perpad[per_num].x = (s8) drcdat->xAxisL;
-		perpad[per_num].y = (s8) drcdat->yAxisL;
-		perpad[per_num].prev_btn = perpad[per_num].btn;
-		perpad[per_num].btn = drcdat->button;
-		per_WiiUToSat(per_num, &exit_code);
-		per_status |= 1 << per_num;
-		++per_num;
-	}
-#endif
-
-	//Fill rest of entries with wiimotes
-	for (u32 i = 0; i < PAD_CHANMAX; ++i) {
-		//Search for first free port
-		while ((per_status >> per_num) & 1) {
-			per_num++;
-		}
-
-		WPADData *wpad = WPAD_Data(i);
-		u32 exp_type;
-		u32 err = WPAD_Probe(i, &exp_type);
-		WPAD_ReadPending(i, NULL);
-		if (err == WPAD_ERR_NONE) {
-			if (exp_type == WPAD_EXP_CLASSIC) { //Classic controller used
-				perpad[per_num].type = PAD_TYPE_CLASSIC;
-				perpad[per_num].x = wpad->exp.classic.ljs.pos.x - wpad->exp.classic.ljs.center.x;
-				perpad[per_num].y = wpad->exp.classic.ljs.pos.y - wpad->exp.classic.ljs.center.y;
-				perpad[per_num].prev_btn = perpad[per_num].btn;
-				perpad[per_num].btn = (wpad->btns_h & 0xFFFF) | (wpad->exp.classic.btns << 16);
-				per_ClassicToSat(per_num, &exit_code);
-				per_status |= 1 << per_num;
-				++per_num;
-			} else {	//Default to wiimote
-				perpad[per_num].type = PAD_TYPE_WIIMOTE;
-				perpad[per_num].x = 0;
-				perpad[per_num].y = 0;
-				perpad[per_num].prev_btn = perpad[per_num].btn;
-				perpad[per_num].btn = wpad->btns_h;
-				per_WiiToSat(per_num, &exit_code);
-				per_status |= 1 << per_num;
-				++per_num;
-			}
-		}
-	}
-
-	//Fill the rest of the pads
-	for (u32 i = 0; i < PER_PADMAX; ++i) {
-		if (!((per_status >> i) & 1)){
-			perpad[i].type = PAD_TYPE_NONE;
-			perpad[i].x = 0;
-			perpad[i].y = 0;
-			perpad[i].sx = 0;
-			perpad[i].sy = 0;
-			perpad[i].btn = 0;
-		}
-	}
-
+	u8 *data = per_data.data;
+	u32 per_status = joypad_Poll();
 
 	//Generate Peripheral data for SMPC
-	u32 size = 0;
-	//TODO: make multitap optional (or use game id table)
 	switch (CONF_GET_OPT(CONF_OPT_USE_MULTITAP)) {
 		case 0: {//No multitap
-			per_data.data[size++] = per_status & 0x1 ? PER_STAT_DIRECT : PER_STAT_NONE;
+			*data = per_status & 0x1 ? PER_STAT_DIRECT : PER_STAT_NONE;
+			data++;
 			if (per_status & 0x1) {
-				per_data.data[size++] = PER_ID_DIGITAL;
-				per_data.data[size++] = ~(perpad[0].btn & 0xFF);
-				per_data.data[size++] = ~((perpad[0].btn >> 0x8) & 0xFF);
+				data += _per_ProcessPeripheral(data, &joypads[0]);
 			}
-			per_data.data[size++] = per_status & 0x2 ? PER_STAT_DIRECT : PER_STAT_NONE;
+			*data = per_status & 0x2 ? PER_STAT_DIRECT : PER_STAT_NONE;
+			data++;
 			if (per_status & 0x2) {
-				per_data.data[size++] = PER_ID_DIGITAL;
-				per_data.data[size++] = ~(perpad[1].btn & 0xFF);
-				per_data.data[size++] = ~((perpad[1].btn >> 0x8) & 0xFF);
+				data += _per_ProcessPeripheral(data, &joypads[1]);
 			}
 		} break;
 		case 1: { //One multitap connected on port 1
 			//setup multitap
-			per_data.data[size++] = PER_STAT_MULTITAP;
+			*data = PER_STAT_MULTITAP;
+			data++;
 			for (u32 i = 0; i < 6; ++i) {
-				if (perpad[i].type != PAD_TYPE_NONE) {
-					per_data.data[size++] = PER_ID_DIGITAL;
-					per_data.data[size++] = ~(perpad[i].btn & 0xFF);
-					per_data.data[size++] = ~((perpad[i].btn >> 0x8) & 0xFF);
-				} else {
-					per_data.data[size++] = PER_ID_NONE;
-				}
+				data += _per_ProcessPeripheral(data, &joypads[i]);
 			}
 			//add last peripheral data
-			per_data.data[size++] = per_status & (1 << 6) ? PER_STAT_DIRECT : PER_STAT_NONE;
-			if (per_status & 0x2) {
-				per_data.data[size++] = PER_ID_DIGITAL;
-				per_data.data[size++] = ~(perpad[6].btn & 0xFF);
-				per_data.data[size++] = ~((perpad[6].btn >> 0x8) & 0xFF);
-			}
+			*data = per_status & (1 << 6) ? PER_STAT_DIRECT : PER_STAT_NONE;
+			data++;
+			data += _per_ProcessPeripheral(data, &joypads[6]);
 		} break;
 		case 2: { //Two multitaps connected
 			//setup multitap peripheral data
-			per_data.data[size++] = PER_STAT_MULTITAP;
+			*data = PER_STAT_MULTITAP;
+			data++;
 			for (u32 i = 0; i < 6; ++i) {
-				if (perpad[i].type != PAD_TYPE_NONE) {
-					per_data.data[size++] = PER_ID_DIGITAL;
-					per_data.data[size++] = ~(perpad[i].btn & 0xFF);
-					per_data.data[size++] = ~((perpad[i].btn >> 0x8) & 0xFF);
-				} else {
-					per_data.data[size++] = PER_ID_NONE;
-				}
+				data += _per_ProcessPeripheral(data, &joypads[i]);
 			}
 			//add second multitap peripheral data
-			per_data.data[size++] = PER_STAT_MULTITAP;
+			*data = PER_STAT_MULTITAP;
+			data++;
 			for (u32 i = 6; i < 8; ++i) {
-				if (perpad[i].type != PAD_TYPE_NONE) {
-					per_data.data[size++] = PER_ID_DIGITAL;
-					per_data.data[size++] = ~(perpad[i].btn & 0xFF);
-					per_data.data[size++] = ~((perpad[i].btn >> 0x8) & 0xFF);
-				} else {
-					per_data.data[size++] = PER_ID_NONE;
-				}
+				data += _per_ProcessPeripheral(data, &joypads[i]);
 			}
 		} break;
 	}
 
-	per_data.data_size = size;
+	per_data.data_size =  data - per_data.data;
 	return exit_code;
-}
-
-
-
-void per_SetMappingForType(u32 type, u32 new_mapping)
-{
-
 }

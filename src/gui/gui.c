@@ -18,6 +18,7 @@
 #include "../peripheral.h"
 #include "../sgx/sgx.h"
 #include "../config.h"
+#include "joypad.h"
 #include <dirent.h>
 #include <spng.h>
 
@@ -45,16 +46,6 @@ extern u8 menu_tex_4bpp_data[];
 #define GUI_HBAR_W		320
 #define GUI_HBAR_H		16
 
-//Only buttons necesary for gui nav
-#define GUI_PAD_A		0x0001
-#define GUI_PAD_B		0x0002
-#define GUI_PAD_R		PAD_DI_R
-#define GUI_PAD_STR		PAD_DI_STR
-#define GUI_PAD_UP		PAD_DI_UP
-#define GUI_PAD_DOWN	PAD_DI_DOWN
-#define GUI_PAD_LEFT	PAD_DI_LEFT
-#define GUI_PAD_RIGHT	PAD_DI_RIGHT
-
 #define GUI_COLOR_LIGHT		0x4259BDFF
 #define GUI_COLOR_MEDIUM	0x273176FF
 #define GUI_COLOR_DARK		0x070934FF
@@ -67,6 +58,109 @@ static s32 cursor_idle = 128;
 static u32 cursor_time = 128;
 static u32 cursor_inc = 2;
 static char *selected_file = NULL;
+
+
+static struct {
+	u16 btn_h;
+	u16 btn_d;
+} gui_pad;
+
+#define GUIPAD_BIT_UP       0
+#define GUIPAD_BIT_DOWN     1
+#define GUIPAD_BIT_LEFT     2
+#define GUIPAD_BIT_RIGHT    3
+#define GUIPAD_BIT_A        4
+#define GUIPAD_BIT_B        5
+#define GUIPAD_BIT_X        6
+#define GUIPAD_BIT_Y        7
+#define GUIPAD_BIT_STR      8
+#define GUIPAD_BIT_R        9
+
+
+#define GUIPAD_UP       (1 << GUIPAD_BIT_UP)
+#define GUIPAD_DOWN     (1 << GUIPAD_BIT_DOWN)
+#define GUIPAD_LEFT     (1 << GUIPAD_BIT_LEFT)
+#define GUIPAD_RIGHT    (1 << GUIPAD_BIT_RIGHT)
+#define GUIPAD_A        (1 << GUIPAD_BIT_A)
+#define GUIPAD_B        (1 << GUIPAD_BIT_B)
+#define GUIPAD_X        (1 << GUIPAD_BIT_X)
+#define GUIPAD_Y        (1 << GUIPAD_BIT_Y)
+#define GUIPAD_STR      (1 << GUIPAD_BIT_STR)
+#define GUIPAD_R        (1 << GUIPAD_BIT_R)
+
+
+
+static void _gui_PollInput(void)
+{
+	u32 prev_btns = gui_pad.btn_h;
+	u32 btns = joypads[0].btn;
+	joypad_Poll();
+	switch(joypads[0].type) {
+		case PAD_TYPE_GCPAD:
+			btns |=  GC_AXIS_TO_DIGITAL(joypads[0].x, joypads[0].y);
+			gui_pad.btn_h =
+			(((btns >> GC_BIT_A) & 1)     << GUIPAD_BIT_A)    |
+			(((btns >> GC_BIT_B) & 1)     << GUIPAD_BIT_B)    |
+			(((btns >> GC_BIT_R) & 1)     << GUIPAD_BIT_R)    |
+			(((btns >> GC_BIT_STR) & 1)  << GUIPAD_BIT_STR)  |
+			(((btns >> GC_BIT_UP) & 1)    << GUIPAD_BIT_UP)   |
+			(((btns >> GC_BIT_DOWN) & 1)  << GUIPAD_BIT_DOWN) |
+			(((btns >> GC_BIT_LEFT) & 1)  << GUIPAD_BIT_LEFT) |
+			(((btns >> GC_BIT_RIGHT) & 1) << GUIPAD_BIT_RIGHT);
+			break;
+		case PAD_TYPE_WIIMOTE:
+			gui_pad.btn_h =
+			(((btns >> WII_BIT_1) & 1)     << GUIPAD_BIT_A)    |
+			(((btns >> WII_BIT_2) & 1)     << GUIPAD_BIT_B)    |
+			(((btns >> WII_BIT_B) & 1)     << GUIPAD_BIT_R)    |
+			(((btns >> WII_BIT_PLUS) & 1)  << GUIPAD_BIT_STR)  |
+			(((btns >> WII_BIT_RIGHT) & 1) << GUIPAD_BIT_UP)   |
+			(((btns >> WII_BIT_LEFT) & 1)  << GUIPAD_BIT_DOWN) |
+			(((btns >> WII_BIT_UP) & 1)    << GUIPAD_BIT_LEFT) |
+			(((btns >> WII_BIT_DOWN) & 1)  << GUIPAD_BIT_RIGHT);
+			break;
+		case PAD_TYPE_CLASSIC:
+			btns |= CLASSIC_AXIS_TO_DIGITAL(joypads[0].x, joypads[0].y);
+			gui_pad.btn_h =
+			(((btns >> WCL_BIT_A) & 1)     << GUIPAD_BIT_A)    |
+			(((btns >> WCL_BIT_B) & 1)     << GUIPAD_BIT_B)    |
+			(((btns >> WCL_BIT_R) & 1)     << GUIPAD_BIT_R)    |
+			(((btns >> WCL_BIT_PLUS) & 1)  << GUIPAD_BIT_STR)  |
+			(((btns >> WCL_BIT_UP) & 1)    << GUIPAD_BIT_UP)   |
+			(((btns >> WCL_BIT_DOWN) & 1)  << GUIPAD_BIT_DOWN) |
+			(((btns >> WCL_BIT_LEFT) & 1)  << GUIPAD_BIT_LEFT) |
+			(((btns >> WCL_BIT_RIGHT) & 1) << GUIPAD_BIT_RIGHT);
+			break;
+		case PAD_TYPE_N64PAD:
+			btns |=  N64_AXIS_TO_DIGITAL(joypads[0].x, joypads[0].y);
+			gui_pad.btn_h =
+			(((btns >> N64_BIT_A) & 1)     << GUIPAD_BIT_A)    |
+			(((btns >> N64_BIT_B) & 1)     << GUIPAD_BIT_B)    |
+			(((btns >> N64_BIT_R) & 1)     << GUIPAD_BIT_R)    |
+			(((btns >> N64_BIT_STR) & 1)  << GUIPAD_BIT_STR)  |
+			(((btns >> N64_BIT_UP) & 1)    << GUIPAD_BIT_UP)   |
+			(((btns >> N64_BIT_DOWN) & 1)  << GUIPAD_BIT_DOWN) |
+			(((btns >> N64_BIT_LEFT) & 1)  << GUIPAD_BIT_LEFT) |
+			(((btns >> N64_BIT_RIGHT) & 1) << GUIPAD_BIT_RIGHT);
+			break;
+		case PAD_TYPE_WIIUPAD:
+			btns |=  WIIU_AXIS_TO_DIGITAL(joypads[0].x, joypads[0].y);
+			gui_pad.btn_h =
+			(((btns >> WIIU_BIT_A) & 1)     << GUIPAD_BIT_A)    |
+			(((btns >> WIIU_BIT_B) & 1)     << GUIPAD_BIT_B)    |
+			(((btns >> WIIU_BIT_R) & 1)     << GUIPAD_BIT_R)    |
+			(((btns >> WIIU_BIT_PLUS) & 1)  << GUIPAD_BIT_STR)  |
+			(((btns >> WIIU_BIT_UP) & 1)    << GUIPAD_BIT_UP)   |
+			(((btns >> WIIU_BIT_DOWN) & 1)  << GUIPAD_BIT_DOWN) |
+			(((btns >> WIIU_BIT_LEFT) & 1)  << GUIPAD_BIT_LEFT) |
+			(((btns >> WIIU_BIT_RIGHT) & 1) << GUIPAD_BIT_RIGHT);
+			break;
+	}
+	gui_pad.btn_d = ~prev_btns & gui_pad.btn_h;
+}
+
+
+
 
 
 const String gui_messages[8] = {
@@ -106,6 +200,22 @@ GuiOption gui_opts[CONF_OPT_MAX] = {
 			[2] = GUI_STRING("2 Ports")
 		},
 		.count = 3
+	},
+//	[CONF_OPT_WIIMOTE_GUN] = {
+//		.name  = GUI_STRING("Virtua Gun"),
+//		.opt_names = {
+//			[0] = GUI_STRING("None"),
+//			[1] = GUI_STRING("Wiimote")
+//		},
+//		.count = 2
+//	},
+	[CONF_OPT_CONTROLLER_TYPE] = {
+		.name  = GUI_STRING("Input Type"),
+		.opt_names = {
+			[0] = GUI_STRING("Standard"),
+			[1] = GUI_STRING("Analogue")
+		},
+		.count = 2
 	}
 //	[CONF_OPT_INPUT_TYPE] = {
 //		.name  = GUI_STRING("Input Type"),
@@ -384,7 +494,7 @@ static inline void gui_DrawRect(u32 x, u32 y, u32 w, u32 h, u32 color)
 	GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 	GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC);
 	GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-	GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+	GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_RASA, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
 	w += x;
 	h += y;
 	GX_Begin(GX_QUADS, GX_VTXFMT7, 4);
@@ -471,6 +581,8 @@ void gui_DrawString(u32 x, u32 y, u32 w, String str)
 
 void gui_Init(void)
 {
+	joypad_Init();
+
 	//initial setup
 	axis_button = 0;
 	axis_button_prev = 0;
@@ -519,8 +631,8 @@ static void gui_DrawControllers(u32 x, u32 y)
 		u32 dx = x + ((i & 1) * 32);
 		u32 dy = y + ((i & ~1) * 11);
 		u32 num = i << 1;
-		u32 pad_tex = perpad[i].type << 3;
-		u32 color = (perpad[i].type && i < act_ports ? 0xffeceeCC : 0xbdbdfb88);
+		u32 pad_tex = joypads[i].type << 3;
+		u32 color = (joypads[i].type && i < act_ports ? 0xffeceeCC : 0xbdbdfb88);
 		GX_Position2s16(dx, dy);		// Top Left
 		GX_Color1u32(color);
 		GX_TexCoord2s16(pad_tex+16, 4);
@@ -660,25 +772,22 @@ static void gui_DrawOptions(u32 x, u32 y, u32 w)
 	u32 x_right = x + w;
 	if (in_options) {
 		u32 cursor_color = __menu_LerpRGBA8888(CURSOR_COLOR_A, CURSOR_COLOR_B, cursor_time);
-		u32 max_strlen = 0;
-		for (u32 j = 0; j < gui_opts[option_selected].count; ++j) {
-			max_strlen = MAX(max_strlen, gui_opts[option_selected].opt_names[j].len);
-		}
-
+		u32 max_strlen = 9;
 		GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ONE, GX_LO_NOOP);
-		gui_DrawRect(x_right - ((max_strlen*6)+2), y + (option_selected * 14)-3, max_strlen*6 + 5, 13, cursor_color);
+		gui_DrawRect(x_right - ((max_strlen)*6) - 2, y + (option_selected * 14)-3, max_strlen*6 + 5, 13, cursor_color);
 	}
 	for (u32 i = 0; i < CONF_OPT_MAX; ++i) {
 		if (gui_opts[i].count == 0) {
 			continue;
 		}
-		u32 max_strlen = 0;
-		for (u32 j = 0; j < gui_opts[i].count; ++j) {
-			max_strlen = MAX(max_strlen, gui_opts[i].opt_names[j].len);
-		}
+		u32 max_strlen = 9;
 
 		gui_DrawString(x, y, 640, gui_opts[i].name);
-		gui_DrawString(x_right - (max_strlen*6), y, 640, gui_opts[i].opt_names[gui_opts[i].selected]);
+
+		u32 sel_strlen = gui_opts[i].opt_names[gui_opts[i].selected].len;
+		u32 opt_x = x_right - ((max_strlen - sel_strlen)*3) - (sel_strlen*6);
+
+		gui_DrawString(opt_x, y, 640, gui_opts[i].opt_names[gui_opts[i].selected]);
 
 		if (i == option_selected) {
 			gui_DrawTexRect(x_right - ((max_strlen*6)+10), y, 8, 8, 48, 7, 0xFFFFFFFF);
@@ -740,7 +849,7 @@ void gui_Draw(GuiFileList *items)
 		gui_DrawTexRect(132, 222, 40, 8, 17, 7, 0xFFFFFFFF);
 	}
 
-	gui_DrawOptions(242 + 88 - options_panel, 32, 168);
+	gui_DrawOptions(242 + 80 - options_panel, 32, 176);
 
 	//If we have a cover loaded
 	if (gui_img_w == 128) {
@@ -870,23 +979,20 @@ void gui_SetSelectedFile(char* filename)
 	selected_file = filename;
 }
 
-//gui input handles only buttons B, A, Start, R and Dpad
-static u32 __gui_GetInput(void) {
-	per_updatePads();
-	u32 buttons = PER_BUTTONS_DOWN(0);
-	u32 gui_btns = buttons & ~3;
-	//Remap A/B buttons depending on type
-	if (perpad[0].type == PAD_TYPE_GCPAD) {
-		gui_btns |=  (buttons >> PAD_DI_BIT_B) & GUI_PAD_A;
-		gui_btns |= ((buttons >> PAD_DI_BIT_A) << 1) & GUI_PAD_B;
-	} else if (perpad[0].type == PAD_TYPE_N64PAD){
-		gui_btns |=  (buttons >> PAD_DI_BIT_A) & GUI_PAD_A;
-		gui_btns |= ((buttons >> PAD_DI_BIT_X) << 1) & GUI_PAD_B;
-	} else {
-		gui_btns |= (buttons >> PAD_DI_BIT_C) & GUI_PAD_A;
-		gui_btns |= ((buttons >> PAD_DI_BIT_B) << 1) & GUI_PAD_B;
+static void gui_Exit(void)
+{
+	for (u32 i = 0; i < 255; i += 8) {
+		gui_Draw(&filelist);
+		u32 dark = i < 255 ? i : 255;
+		SVI_CopyFrame(dark);
+		SVI_SwapBuffers(1);
 	}
-	return gui_btns;
+
+	for (u32 i = 0; i < 8; ++i) {
+		SVI_CopyFrame(255);
+		SVI_SwapBuffers(1);
+	}
+	mem_Free();
 }
 
 u32 gui_Exec(void)
@@ -897,28 +1003,28 @@ u32 gui_Exec(void)
 		__gui_LoadPNG(GX_TEXMAP1, filelist.item[(filelist.page * filelist.disp_count) + filelist.cursor].data);
 	}
 
+	gui_pad.btn_h = 0xFFFF;
 	while (1) {
-		u32 buttons = __gui_GetInput();
+		_gui_PollInput();
+		u32 buttons = gui_pad.btn_d;
 
 		if (!in_options) {
 			//Previous selected game
 			u32 prev_selected_file = (filelist.page * filelist.disp_count) + filelist.cursor;
-			if(buttons & GUI_PAD_DOWN) {
+			if(buttons & GUIPAD_DOWN) {
 				if (filelist.cursor == (filelist.page_item_count-1)) {
 					filelist.cursor = 0;
-				}
-				else {
+				} else {
 					filelist.cursor++;
 				}
 			}
-			else if(buttons & GUI_PAD_UP) {
+			else if(buttons & GUIPAD_UP) {
 				if (filelist.cursor == 0) {
 					filelist.cursor = filelist.page_item_count - 1;
-				}
-				else {
+				} else {
 					filelist.cursor--;
 				}
-			} else if(buttons & GUI_PAD_LEFT) {
+			} else if(buttons & GUIPAD_LEFT) {
 				if (filelist.page == 0) {
 					filelist.page = filelist.count / GUI_FILENAMES_MAX;
 				} else {
@@ -930,7 +1036,7 @@ u32 gui_Exec(void)
 				filelist.page_item_count = filelist.disp_count;
 				filelist.page_item_count -= (shown_entries > filelist.count ? shown_entries - filelist.count : 0);
 				filelist.cursor = MIN(filelist.page_item_count - 1, filelist.cursor);
-			} else if(buttons & GUI_PAD_RIGHT) {
+			} else if(buttons & GUIPAD_RIGHT) {
 				if (filelist.page == (filelist.count / GUI_FILENAMES_MAX)) {
 					filelist.page = 0;
 				} else {
@@ -942,7 +1048,7 @@ u32 gui_Exec(void)
 				filelist.page_item_count = filelist.disp_count;
 				filelist.page_item_count -= (shown_entries > filelist.count ? shown_entries - filelist.count : 0);
 				filelist.cursor = MIN(filelist.page_item_count - 1, filelist.cursor);
-			} else if (buttons & GUI_PAD_A) {	//Uses the C button as A button
+			} else if (buttons & GUIPAD_A) {
 				//Set all options to configuration
 				for(u32 i = 0; i < CONF_OPT_MAX; ++i) {
 					config_SetOption(i, gui_opts[i].selected);
@@ -958,10 +1064,10 @@ u32 gui_Exec(void)
 				selected_file = filelist.item[selected_file_num].data;
 				SVI_ClearAllFrames();
 				return 1;
-			} else if (buttons & GUI_PAD_STR) {	//Go into options menu
+			} else if (buttons & GUIPAD_STR) {	//Go into options menu
 				in_options ^= 1;
-			} else if (buttons & GUI_PAD_B) {	//Uses the B button as B button
-				mem_Free();
+			} else if (buttons & GUIPAD_B) {
+				gui_Exit();
 				return 0;
 			}
 
@@ -971,7 +1077,7 @@ u32 gui_Exec(void)
 			}
 		} else { // In options panel
 			//Previous selected game
-			if(buttons & GUI_PAD_DOWN) {
+			if(buttons & GUIPAD_DOWN) {
 				if (option_selected == (CONF_OPT_MAX-1)) {
 					option_selected = 0;
 				}
@@ -979,26 +1085,26 @@ u32 gui_Exec(void)
 					option_selected++;
 				}
 			}
-			else if(buttons & GUI_PAD_UP) {
+			else if(buttons & GUIPAD_UP) {
 				if (option_selected == 0) {
 					option_selected = CONF_OPT_MAX - 1;
 				}
 				else {
 					option_selected--;
 				}
-			} else if(buttons & GUI_PAD_LEFT) {
+			} else if(buttons & GUIPAD_LEFT) {
 				if (gui_opts[option_selected].selected == 0) {
 					gui_opts[option_selected].selected = gui_opts[option_selected].count - 1;
 				} else {
 					gui_opts[option_selected].selected--;
 				}
-			} else if(buttons & GUI_PAD_RIGHT) {
+			} else if(buttons & GUIPAD_RIGHT) {
 				if (gui_opts[option_selected].selected == gui_opts[option_selected].count - 1) {
 					gui_opts[option_selected].selected = 0;
 				} else {
 					gui_opts[option_selected].selected++;
 				}
-			} else if (buttons & GUI_PAD_STR) {	//Exit options menu
+			} else if (buttons & GUIPAD_STR) {	//Exit options menu
 				in_options ^= 1;
 			}
 		}
@@ -1018,7 +1124,7 @@ u32 gui_Exec(void)
 		}
 
 		gui_Draw(&filelist);
-		SVI_CopyFrame();
+		SVI_CopyFrame(0);
 		SVI_SwapBuffers(1);
 	}
 }
@@ -1046,19 +1152,21 @@ u32 gui_MsgBox(String *btn_labels, u32 btns_count, char *msg_format, ...)
 	const u32 btns_y = msgbox_y + msgbox_h - 16;
 
 	u32 selected_btn = 0;
+	gui_pad.btn_h = 0xFFFF;
 	//Basic Setup for gui
 	while (1) {
-		u32 buttons = __gui_GetInput();
+		_gui_PollInput();
+		u32 buttons = gui_pad.btn_d;
 
-		if (buttons & GUI_PAD_LEFT) {
+		if (buttons & GUIPAD_LEFT) {
 			if (selected_btn > 0) {
 				selected_btn--;
 			}
-		} else if (buttons & GUI_PAD_RIGHT) {
+		} else if (buttons & GUIPAD_RIGHT) {
 			if (selected_btn < btns_count-1) {
 				selected_btn++;
 			}
-		} else if (buttons & GUI_PAD_A) {
+		} else if (buttons & GUIPAD_A) {
 			SVI_ClearFrame();
 			SVI_SwapBuffers(1);
 			SVI_ClearFrame();
@@ -1091,7 +1199,7 @@ u32 gui_MsgBox(String *btn_labels, u32 btns_count, char *msg_format, ...)
 			gui_DrawString(btns_start + btns_distance*i, btns_y, btn_size, btn_labels[i]);
 		}
 
-		SVI_CopyFrame();
+		SVI_CopyFrame(0);
 		SVI_SwapBuffers(1);
 	}
 		#endif

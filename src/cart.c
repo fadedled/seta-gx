@@ -247,10 +247,6 @@ u32 cart_Init(u32 type, const char * filename)
 	switch(type) {
 		/*1MB RAM Cartridge*/
 		case CART_TYPE_RAM1MB: {
-			if (!(cart.data = (u8*) memalign(32, 0x100000))) {
-				return -1;
-			}
-
 			cart.id = 0xFF5AFF5A;
 			cs0_write8  = cs0_1MBRamWrite8;
 			cs0_write16 = cs0_1MBRamWrite16;
@@ -262,10 +258,6 @@ u32 cart_Init(u32 type, const char * filename)
 		} break;
 		/*4MB RAM Cartridge*/
 		case CART_TYPE_RAM4MB: {
-			if (!(cart.data = (u8*) memalign(32, 0x400000))) {
-				return -1;
-			}
-
 			cart.id = 0xFF5CFF5C;
 			cs0_write8  = cs0_4MBRamWrite8;
 			cs0_write16 = cs0_4MBRamWrite16;
@@ -277,10 +269,6 @@ u32 cart_Init(u32 type, const char * filename)
 		} break;
 		/*2MB ROM Cartridge*/
 		case CART_TYPE_ROM2MB: {
-			if (!(cart.data = (u8*) memalign(32, 0x200000))) {
-				return -1;
-			}
-
 			// TODO: Load the ROM
 
 			cart.id = 0xFFFFFFFF;

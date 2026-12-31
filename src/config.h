@@ -47,19 +47,26 @@ enum {
 	CONF_OPT_SHOW_FPS,
 	CONF_OPT_NATIVE_VIDEO,
 	CONF_OPT_USE_MULTITAP,
+	CONF_OPT_CONTROLLER_TYPE,
+	//CONF_OPT_WIIMOTE_GUN,
 	//CONF_OPT_INPUT_TYPE,
 	CONF_OPT_MAX
 };
 
 #define CONF_OPT_SHOW_PROFILE       8 /* Hardcoded value */
-#define CONF_GET_OPT(opt)           ((conf.options >> (opt*2)) & 0x3)
+#define CONF_GET_OPT(opt)           ((conf.opts.vals >> (opt*2)) & 0x3)
 
+
+typedef struct CoreOptions_t {
+	u32 vals;
+	u32 vals_ext;
+	u32 mapping[4][8];
+} CoreOptions;
 
 typedef struct CoreConfig_t {
 	char dir[CONF_MAXDIR][64];
-	u32 per_mapping[16];
-	u32 devices;
-	u32 options;
+	CoreOptions opts;
+	u32 opts_device;
 } CoreConfig;
 
 extern CoreConfig conf;
@@ -67,7 +74,7 @@ extern CoreConfig conf;
 const char* config_Load(void);
 void  config_SetOption(u32 opt, u32 value);
 void  config_Save(void);
-void  config_SetPerTypeMapping(u32 type, u32 mapping);
+void  config_SetPerTypeMapping(u32 dol_type, u32 ss_type, u32 mapping);
 
 
 #endif /*__CORE_CONFIG_H__*/

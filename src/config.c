@@ -64,7 +64,6 @@ const char* config_Load(void)
 						} break;
 					case 'g': sscanf(tmpstr, "games = %s\n", conf.dir[CONF_GAMES]); loaded_path |= (1 << CONF_GAMES); break;
 					case 's': sscanf(tmpstr, "saves = %s\n", conf.dir[CONF_SAVES]); loaded_path |= (1 << CONF_SAVES); break;
-					case 'o': sscanf(tmpstr, "options = %x\n", &conf.options); break;
 					default: break;
 				}
 			}
@@ -108,38 +107,42 @@ const char* config_Load(void)
 }
 
 
-void config_Save(void)
+void config_OptionsLoad(void)
 {
-	/*
-	char filename[64];
-	sprintf(filename, "%s:/apps/SetaGX/setagx.conf", __conf_device_names[used_device]);
-	FILE *fp;
-	fp = fopen(filename, "w");
-	if (!fp) {
-		return;
+	char tmpstr[64];
+	for (u32 i = 0; i < CONF_MAX_DEVICES; ++i) {
+		FILE *fp;
+		sprintf(tmpstr, "%s:/apps/SetaGX/opts.cfg", __conf_device_names[i]);
+		fp = fopen(tmpstr, "rb");
+		if (fp) {
+			fread(&conf.opts, sizeof(CoreOptions), 1, fp);
+			fclose(fp);
+			conf.opts_device = i;
+			return; //stop searching
+		}
 	}
+}
 
-	fprintf(fp, "#Config file for Seta GX\n"
-				"#Paths start with sd:// or usb:// depending on preferred device\n"
-				"#bios  - path to bios folder (if not set it defaults to d)\n"
-				"#games - path to games folder\n"
-				"#saves - path to saves folder\n");
-	fprintf(fp, "bios=%s\n",  conf.dir[CONF_BIOS]);
-	fprintf(fp, "carts=%s\n", conf.dir[CONF_CARTS]);
-	fprintf(fp, "games=%s\n", conf.dir[CONF_GAMES]);
-	fprintf(fp, "saves=%s\n", conf.dir[CONF_SAVES]);
-	fprintf(fp, "options=%x\n", conf.options);
-	fclose(fp);
-	*/
+void config_OptionsSave(void)
+{
+	char tmpstr[64];
+	FILE *fp;
+	sprintf(tmpstr, "%s:/apps/SetaGX/opts.cfg", __conf_device_names[conf.opts_device]);
+	fp = fopen(tmpstr, "wb");
+	if (fp) {
+		fwrite(&conf.opts, sizeof(CoreOptions), 1, fp);
+		fclose(fp);
+		return; //stop searching
+	}
 }
 
 void config_SetOption(u32 opt, u32 value)
 {
 	u32 mask = 0x3 << (opt*2);
-	conf.options = (conf.options & ~mask) | ((value & 0x3) << (opt*2));
+	conf.opts.vals = (conf.opts.vals & ~mask) | ((value & 0x3) << (opt*2));
 }
 
-void config_SetPerTypeMapping(u32 type, u32 mapping)
+void config_SetPerTypeMapping(u32 dol_type, u32 ss_type, u32 mapping)
 {
-	conf.per_mapping[type] = mapping;
+	//conf.opts.mapping[ss_type][dol_type] = mapping;
 }

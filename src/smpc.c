@@ -37,7 +37,7 @@
 #include "yabause.h"
 
 
-SmpcInternal * SmpcInternalVars;
+SmpcInternal SmpcInternalVars;
 int intback_wait_for_line = 0;
 #if 0
 u8 bustmp = 0;
@@ -52,13 +52,10 @@ u8 smpc_regs[0x80];
 
 int SmpcInit(u8 regionid, int clocksync, u32 basetime)
 {
-   if ((SmpcInternalVars = (SmpcInternal *) calloc(1, sizeof(SmpcInternal))) == NULL)
-      return -1;
-
-   SmpcInternalVars->regionsetting = regionid;
-   SmpcInternalVars->regionid = regionid;
-   SmpcInternalVars->clocksync = clocksync;
-   SmpcInternalVars->basetime = basetime ? basetime : time(NULL);
+   SmpcInternalVars.regionsetting = regionid;
+   SmpcInternalVars.regionid = regionid;
+   SmpcInternalVars.clocksync = clocksync;
+   SmpcInternalVars.basetime = basetime ? basetime : time(NULL);
 
    return 0;
 }
@@ -66,11 +63,8 @@ int SmpcInit(u8 regionid, int clocksync, u32 basetime)
 
 int SmpcSetClockSync(int clocksync, u32 basetime) {
 	//XXX: this check is unnecesary
-	if (SmpcInternalVars == NULL) {
-		return -1;
-	}
-	SmpcInternalVars->clocksync = clocksync;
-	SmpcInternalVars->basetime = basetime ? basetime : time(NULL);
+	SmpcInternalVars.clocksync = clocksync;
+	SmpcInternalVars.basetime = basetime ? basetime : time(NULL);
 	return 0;
 }
 
@@ -78,26 +72,19 @@ int SmpcSetClockSync(int clocksync, u32 basetime) {
 
 void SmpcDeInit(void)
 {
-	if (SmpcInternalVars) {
-		free(SmpcInternalVars);
-	}
-	SmpcInternalVars = NULL;
+	//Unused
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 void SmpcRecheckRegion(void) {
-	if (SmpcInternalVars == NULL) {
-		return;
-	}
-
-	if (SmpcInternalVars->regionsetting == REGION_AUTODETECT) {
+	if (SmpcInternalVars.regionsetting == REGION_AUTODETECT) {
 		// Time to autodetect the region using the cd block
-		SmpcInternalVars->regionid = Cs2GetRegionID();
+		SmpcInternalVars.regionid = Cs2GetRegionID();
 
 		// Since we couldn't detect the region from the CD, let's assume
 		// it's japanese
-		SmpcInternalVars->regionid += !SmpcInternalVars->regionid;
+		SmpcInternalVars.regionid += !SmpcInternalVars.regionid;
 	} else {
 		Cs2GetIP(0);
 	}
@@ -107,24 +94,24 @@ void SmpcRecheckRegion(void) {
 
 void SmpcReset(void) {
 	memset(smpc_regs, 0, 0x80);
-	memset((void *)SmpcInternalVars->SMEM, 0, 4);
+	memset((void *)SmpcInternalVars.SMEM, 0, 4);
 
 	SmpcRecheckRegion();
 
-	SmpcInternalVars->dotsel = 0;
-	SmpcInternalVars->mshnmi = 0;
-	SmpcInternalVars->sysres = 0;
-	SmpcInternalVars->sndres = 0;
-	SmpcInternalVars->cdres = 0;
-	SmpcInternalVars->resd = 1;
-	SmpcInternalVars->ste = 0;
-	SmpcInternalVars->resb = 0;
+	SmpcInternalVars.dotsel = 0;
+	SmpcInternalVars.mshnmi = 0;
+	SmpcInternalVars.sysres = 0;
+	SmpcInternalVars.sndres = 0;
+	SmpcInternalVars.cdres = 0;
+	SmpcInternalVars.resd = 1;
+	SmpcInternalVars.ste = 0;
+	SmpcInternalVars.resb = 0;
 
-	SmpcInternalVars->intback=0;
-	SmpcInternalVars->intbackIreg0=0;
-	SmpcInternalVars->firstPeri=0;
+	SmpcInternalVars.intback=0;
+	SmpcInternalVars.intbackIreg0=0;
+	SmpcInternalVars.firstPeri=0;
 
-	SmpcInternalVars->timing=0;
+	SmpcInternalVars.timing=0;
 	SMPC_REG_OREG(31) = 0xD;
 }
 
@@ -144,7 +131,7 @@ void SmpcCKCHG(u32 clk_type) {
    YabauseChangeTiming(clk_type);
 
    // Set DOTSEL
-   SmpcInternalVars->dotsel = clk_type;
+   SmpcInternalVars.dotsel = clk_type;
 
    // Send NMI
 #ifdef USE_SH2_OLD
@@ -166,14 +153,14 @@ static void SmpcINTBACKStatus(void) {
 	u8 year[4];
 	time_t tmp;
 
-	SMPC_REG_OREG(0) = 0x80 | (SmpcInternalVars->resd << 6);   // goto normal startup
-	//SMPC_REG_OREG[0] = 0x0 | (SmpcInternalVars->resd << 6);  // goto setclock/setlanguage screen
+	SMPC_REG_OREG(0) = 0x80 | (SmpcInternalVars.resd << 6);   // goto normal startup
+	//SMPC_REG_OREG[0] = 0x0 | (SmpcInternalVars.resd << 6);  // goto setclock/setlanguage screen
 
 	// write time data in OREG1-7
-	if (SmpcInternalVars->clocksync) {
+	if (SmpcInternalVars.clocksync) {
 		//XXX: update to new frame_count
-		//tmp = SmpcInternalVars->basetime + ((u64)yabsys.frame_count * 1001 / 60000);
-		tmp = SmpcInternalVars->basetime + ((u64)framecounter * 1001 / 60000);
+		//tmp = SmpcInternalVars.basetime + ((u64)yabsys.frame_count * 1001 / 60000);
+		tmp = SmpcInternalVars.basetime + ((u64)framecounter * 1001 / 60000);
 	} else {
 		tmp = time(NULL);
 	}
@@ -206,7 +193,7 @@ static void SmpcINTBACKStatus(void) {
 	// A -> asia/pal
 	// C -> europe + others/pal
 	// D -> central/south america/pal
-	SMPC_REG_OREG(9) = SmpcInternalVars->regionid;
+	SMPC_REG_OREG(9) = SmpcInternalVars.regionid;
 
 	// system state, first part in OREG10, bits 0-7
 	// bit | value  | comment
@@ -219,15 +206,15 @@ static void SmpcINTBACKStatus(void) {
 	// 2   | 1      |
 	// 1   | SYSRES |
 	// 0   | SNDRES |
-	SMPC_REG_OREG(10) = 0x34|(SmpcInternalVars->dotsel<<6)|(SmpcInternalVars->mshnmi<<3)|(SmpcInternalVars->sysres<<1)|SmpcInternalVars->sndres;
+	SMPC_REG_OREG(10) = 0x34|(SmpcInternalVars.dotsel<<6)|(SmpcInternalVars.mshnmi<<3)|(SmpcInternalVars.sysres<<1)|SmpcInternalVars.sndres;
 
 	// system state, second part in OREG11, bit 6
 	// bit 6 -> CDRES
-	SMPC_REG_OREG(11) = SmpcInternalVars->cdres << 6; // FIXME
+	SMPC_REG_OREG(11) = SmpcInternalVars.cdres << 6; // FIXME
 
 	// SMEM
 	for(i = 0;i < 4;i++)
-		SMPC_REG_OREG(12+i) = SmpcInternalVars->SMEM[i];
+		SMPC_REG_OREG(12+i) = SmpcInternalVars.SMEM[i];
 
 	SMPC_REG_OREG(31) = 0x10; // set to intback command
 }
@@ -236,12 +223,12 @@ static void SmpcINTBACKStatus(void) {
 
 static void SmpcINTBACKPeripheral(void) {
 
-  if (SmpcInternalVars->firstPeri)
+  if (SmpcInternalVars.firstPeri)
     SMPC_REG_SR = 0xC0 | (SMPC_REG_IREG(1) >> 4);
   else
     SMPC_REG_SR = 0x80 | (SMPC_REG_IREG(1) >> 4);
 
-  SmpcInternalVars->firstPeri = 0;
+  SmpcInternalVars.firstPeri = 0;
 
   /* Port Status:
   0x04 - Sega-tap is connected
@@ -302,7 +289,7 @@ static void SmpcINTBACKPeripheral(void) {
 
 static void SmpcINTBACK(void) {
 	SMPC_REG_SF = 1;
-	if (SmpcInternalVars->intback) {
+	if (SmpcInternalVars.intback) {
 		SmpcINTBACKPeripheral();
 		ScuSendSystemManager();
 		return;
@@ -310,18 +297,18 @@ static void SmpcINTBACK(void) {
 
 	//we think rayman sets 0x40 so that it breaks the intback command immediately when it blocks,
 	//rather than having to set 0x40 in response to an interrupt
-	if ((SmpcInternalVars->intbackIreg0 = (SMPC_REG_IREG(0) & 1))) {
+	if ((SmpcInternalVars.intbackIreg0 = (SMPC_REG_IREG(0) & 1))) {
 		// Return non-peripheral data
-		SmpcInternalVars->firstPeri = 1;
-		SmpcInternalVars->intback = (SMPC_REG_IREG(1) & 0x8) >> 3; // does the program want peripheral data too?
+		SmpcInternalVars.firstPeri = 1;
+		SmpcInternalVars.intback = (SMPC_REG_IREG(1) & 0x8) >> 3; // does the program want peripheral data too?
 		SmpcINTBACKStatus();
-		SMPC_REG_SR = 0x4F | (SmpcInternalVars->intback << 5); // the low nibble is undefined(or 0xF)
+		SMPC_REG_SR = 0x4F | (SmpcInternalVars.intback << 5); // the low nibble is undefined(or 0xF)
 		ScuSendSystemManager();
 		return;
 	}
 	if (SMPC_REG_IREG(1) & 0x8) {
-		SmpcInternalVars->firstPeri = 1;
-		SmpcInternalVars->intback = 1;
+		SmpcInternalVars.firstPeri = 1;
+		SmpcInternalVars.intback = 1;
 		SMPC_REG_SR = 0x40;
 		SmpcINTBACKPeripheral();
 		SMPC_REG_OREG(31) = 0x10; // may need to be changed
@@ -333,7 +320,7 @@ static void SmpcINTBACK(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void SmpcINTBACKEnd(void) {
-	SmpcInternalVars->intback = 0;
+	SmpcInternalVars.intback = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -341,10 +328,10 @@ void SmpcINTBACKEnd(void) {
 //XXX: unused
 #if 0
 static void SmpcSETSMEM(void) {
-	SmpcInternalVars->SMEM[0] = SMPC_REG_IREG(0);
-	SmpcInternalVars->SMEM[1] = SMPC_REG_IREG(1);
-	SmpcInternalVars->SMEM[2] = SMPC_REG_IREG(2);
-	SmpcInternalVars->SMEM[3] = SMPC_REG_IREG(3);
+	SmpcInternalVars.SMEM[0] = SMPC_REG_IREG(0);
+	SmpcInternalVars.SMEM[1] = SMPC_REG_IREG(1);
+	SmpcInternalVars.SMEM[2] = SMPC_REG_IREG(2);
+	SmpcInternalVars.SMEM[3] = SMPC_REG_IREG(3);
 
 	SMPC_REG_OREG(31) = 0x17;
 }
@@ -354,7 +341,7 @@ static void SmpcSETSMEM(void) {
 
 void SmpcResetButton(void) {
 	// If RESD isn't set, send an NMI request to the MSH2.
-	if (SmpcInternalVars->resd)
+	if (SmpcInternalVars.resd)
 		return;
 
 #ifdef USE_SH2_OLD
@@ -367,20 +354,20 @@ void SmpcResetButton(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void SmpcExec(s32 t) {
-   if (SmpcInternalVars->timing > 0) {
+   if (SmpcInternalVars.timing > 0) {
 //XXX: new implementation
 #if 0
 	  if (intback_wait_for_line)
       {
          if (yabsys.LineCount == 207)
          {
-            SmpcInternalVars->timing = -1;
+            SmpcInternalVars.timing = -1;
             intback_wait_for_line = 0;
          }
       }
 #endif
-      SmpcInternalVars->timing -= t;
-      if (SmpcInternalVars->timing <= 0) {
+      SmpcInternalVars.timing -= t;
+      if (SmpcInternalVars.timing <= 0) {
          switch(SMPC_REG_COMREG) {
             case 0x0:
                //SMPCLOG("smpc\t: MSHON not implemented\n");
@@ -419,10 +406,10 @@ void SmpcExec(s32 t) {
                SmpcINTBACK();
                break;
             case 0x17: //SETSMEM
-               	SmpcInternalVars->SMEM[0] = SMPC_REG_IREG(0);
-				SmpcInternalVars->SMEM[1] = SMPC_REG_IREG(1);
-				SmpcInternalVars->SMEM[2] = SMPC_REG_IREG(2);
-				SmpcInternalVars->SMEM[3] = SMPC_REG_IREG(3);
+               	SmpcInternalVars.SMEM[0] = SMPC_REG_IREG(0);
+				SmpcInternalVars.SMEM[1] = SMPC_REG_IREG(1);
+				SmpcInternalVars.SMEM[2] = SMPC_REG_IREG(2);
+				SmpcInternalVars.SMEM[3] = SMPC_REG_IREG(3);
 				SMPC_REG_OREG(31) = 0x17;
                break;
             case 0x18: //NMIREQ
@@ -434,11 +421,11 @@ void SmpcExec(s32 t) {
 				SMPC_REG_OREG(31) = 0x18;
 				break;
             case 0x19: //RESENAB
-               	SmpcInternalVars->resd = 0;
+               	SmpcInternalVars.resd = 0;
 				SMPC_REG_OREG(31) = 0x19;
                break;
             case 0x1A: //RESDISA
-               	SmpcInternalVars->resd = 1;
+               	SmpcInternalVars.resd = 1;
 				SMPC_REG_OREG(31) = 0x1A;
                break;
             default:
@@ -486,53 +473,53 @@ static void SmpcSetTiming(void) {
    switch(SMPC_REG_COMREG) {
       case 0x0:
          //SMPCLOG("smpc\t: MSHON not implemented\n");
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0x8:
          //SMPCLOG("smpc\t: CDON not implemented\n");
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0x9:
          //SMPCLOG("smpc\t: CDOFF not implemented\n");
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0xD:
       case 0xE:
       case 0xF:
-		SmpcInternalVars->timing = 400; // this has to be tested on a real saturn
+		SmpcInternalVars.timing = 400; // this has to be tested on a real saturn
          return;
       case 0x10:
-         if (SmpcInternalVars->intback) {
-            SmpcInternalVars->timing = 20; // this will need to be verified
+         if (SmpcInternalVars.intback) {
+            SmpcInternalVars.timing = 20; // this will need to be verified
 		 } else {
             // Calculate timing based on what data is being retrieved
             if (SMPC_REG_IREG(0) == 0x01) {
 				//Read status only or status followed by peripheral
-				SmpcInternalVars->timing = 18;
+				SmpcInternalVars.timing = 18;
 			} else if ((!SMPC_REG_IREG(0)) && (SMPC_REG_IREG(1) & 0x8)) {
 				//Read peripheral only
-				SmpcInternalVars->timing = 272;
+				SmpcInternalVars.timing = 272;
 			} else {
-				SmpcInternalVars->timing = 10;
+				SmpcInternalVars.timing = 10;
 			}
          }
          SMPC_REG_OREG(31) = 0x10;
          return;
       case 0x17:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0x2:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0x3:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       case 0x6:
       case 0x7:
       case 0x18:
       case 0x19:
       case 0x1A:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars.timing = 1;
          return;
       default:
          //SMPCLOG("smpc\t: unimplemented command: %02X\n", SMPC_REG_COMREG);
@@ -550,10 +537,10 @@ void FASTCALL SmpcWriteByte(u32 addr, u8 val) {
 
 	switch(addr) {
 		case 0x01: // Maybe an INTBACK continue/break request
-			if (SmpcInternalVars->intback) {
+			if (SmpcInternalVars.intback) {
 				if (SMPC_REG_IREG(0) & 0x40) {
 					// Break
-					SmpcInternalVars->intback = 0;
+					SmpcInternalVars.intback = 0;
 					SMPC_REG_SR &= 0x0F;
 					break;
 				}
@@ -585,7 +572,7 @@ void FASTCALL SmpcWriteByte(u32 addr, u8 val) {
 						case 0: val = (val & 0x80) | 0x10 | ((per_data.data[3] >> 4) & 0xF);	break;
 						case 1: val = (val & 0x80) | 0x10 | ((per_data.data[2] >> 4) & 0xF);	break;
 						case 2: val = (val & 0x80) | 0x10 | (per_data.data[2] & 0xF);			break;
-						case 3: val = (val & 0x80) | 0x14 | (per_data.data[3] & 0xF);			break;
+						case 3: val = (val & 0x80) | 0x14 | (per_data.data[3] & 0x8);			break;
 					}
 					SMPC_REG_PDR1 = val;
 					break;

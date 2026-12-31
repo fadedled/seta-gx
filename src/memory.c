@@ -408,7 +408,6 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 void mem_allocate(void)
 {
 	//Should be in MEM1
-	//wram = (u8*) memalign(PAGE_SIZE, 0x200000);
 	Vdp1Ram = (u8*) memalign(PAGE_SIZE, 0x80000);
 	unmapped_page = (u8*) memalign(PAGE_SIZE, PAGE_SIZE);
 	//wii_vram = (u8*) memalign(32, 0x80000);	//Should be done in another place

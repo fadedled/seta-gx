@@ -364,7 +364,7 @@ void Vdp2VBlankOUT(void)
 	Vdp2Regs->TVSTAT = (Vdp2Regs->TVSTAT & ~0x0008) | 0x0002;
 
 	if (Vdp2Regs->TVMD & 0x8000) {
-		SVI_CopyFrame(); // Finished drawing VDP2
+		SVI_CopyFrame(0); // Finished drawing VDP2
 		prof_Start(PROF_VDP1);
 		Vdp1Draw();
 		prof_StopAndAdd(PROF_VDP1);
