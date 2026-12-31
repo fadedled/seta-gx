@@ -22,7 +22,7 @@ Download and extract the latest release. Copy the `apps/SetaGX` folder into the 
 |--------|----------------------|---------|
 | Games  | `vgames/Saturn`      | Game backups should be BIN/CUE or CHD files.   |
 | Saves  | `saves/Saturn`       | filename match the game's ID.     |
-| BIOS   | `apps/SetaGX`        | **In order to start the emulator, you need to provide your own Saturn BIOS.** The BIOS should be named `bios.bin` and placed in this folder. |
+| BIOS   | `apps/SetaGX`        | **In order to start the emulator, you need to provide your own Saturn BIOS.** A BIOS is a 512 KiB file placed in this folder. A single `bios.bin` is used for every game. With a Japanese and an overseas (North America and Europe) BIOS in the folder, under any names, the one for the game's region is used. |
 | Covers | `covers/Saturn`      | Must be a PNG and have the same name as the file found in the games folder. The width must be 128px and the height must be 216px or less. |
 
 An optional config file can be setup, found in `apps/SetaGX` and named `setagx.cfg`. In it you can specify custom directory paths for all items in the table above, if an item is not specified in the config file then the default is used. Please see the example config file added in the compressed release files.
