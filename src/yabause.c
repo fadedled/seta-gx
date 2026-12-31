@@ -21,6 +21,7 @@
 
 #include <unistd.h>
 #include <string.h>
+#include "bios.h"
 #include "yabause.h"
 #include "cart.h"
 #include "cs2.h"
@@ -246,7 +247,6 @@ u32 core_Exec(void)
 	}
 	yabauseinit_struct yinit;
 	int ret;
-	FILE *fp;
 
 	SVI_EnableNativeVideo(CONF_GET_OPT(CONF_OPT_NATIVE_VIDEO));
 
@@ -260,13 +260,8 @@ u32 core_Exec(void)
 	yinit.m68kcoretype = 1;
 	yinit.carttype = 0;
 	yinit.regionid = REGION_AUTODETECT;
-	sprintf(bios_path, "%s/%s", conf.dir[CONF_BIOS], "bios.bin");
-	if (((fp = fopen(bios_path, "rb")) == NULL)) {
-		yinit.biospath = NULL;
-	} else {
-		yinit.biospath = bios_path;
-		fclose(fp);
-	}
+	// YabauseInit looks for one in the BIOS folder once it knows the disc's region
+	yinit.biospath = NULL;
 
 	yinit.mpegpath = NULL;
 	yinit.cartpath = NULL;
@@ -375,7 +370,11 @@ int	YabauseInit(yabauseinit_struct *init)
 		return -1;
 	}
 
-	Cs2GetRegionID(); //for getting itemnum
+	u8 disc_region = Cs2GetRegionID(); //also gets itemnum
+	if (init->biospath == NULL &&
+			bios_Find(conf.dir[CONF_BIOS], disc_region, bios_path, sizeof(bios_path), NULL) == 0) {
+		init->biospath = bios_path;
+	}
 	u32 cart_type = core_DetectCartridge(cdip->itemnum);
 	if (cart_Init(cart_type, init->cartpath) != 0) {
 		YabSetError(YAB_ERR_CANNOTINIT, "Cartridge");
@@ -435,7 +434,7 @@ int	YabauseInit(yabauseinit_struct *init)
 
 
 	if (LoadBios(init->biospath) != 0) {
-		YabSetError(YAB_ERR_FILENOTFOUND, (void *)init->biospath);
+		YabSetError(YAB_ERR_FILENOTFOUND, init->biospath ? (void *)init->biospath : (void *)"BIOS");
 		return -2;
 	}
 	YabauseResetNoLoad();
